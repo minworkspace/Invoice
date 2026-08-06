@@ -4,9 +4,10 @@ import fs from "fs/promises";
 import fsSync from "fs";
 import path from "path";
 import { Readable } from "stream";
+import { resolveStorageRoot } from "./storage-root";
 import type { SaveFileInput, StorageProvider, StorageUsage } from "./types";
 
-const PUBLIC_ROOT = path.join(process.cwd(), "public");
+const STORAGE_ROOT = resolveStorageRoot();
 const PUBLIC_URL_PREFIX = "/";
 const USAGE_CACHE_TTL_MS = 60_000;
 const usageCache = new Map<string, { expiresAt: number; usage: StorageUsage }>();
@@ -70,8 +71,8 @@ export class LocalStorageProvider implements StorageProvider {
     const key = normalizeKey(keyOrUrl);
     if (!key) return null;
 
-    const absolutePath = path.join(PUBLIC_ROOT, key);
-    const relative = path.relative(PUBLIC_ROOT, absolutePath);
+    const absolutePath = path.join(STORAGE_ROOT, key);
+    const relative = path.relative(STORAGE_ROOT, absolutePath);
     if (relative.startsWith("..") || path.isAbsolute(relative)) return null;
 
     return absolutePath;
@@ -79,13 +80,13 @@ export class LocalStorageProvider implements StorageProvider {
 
   private async removeEmptyAncestors(startDir: string) {
     const stopDirs = new Set([
-      PUBLIC_ROOT,
-      path.join(PUBLIC_ROOT, "uploads"),
-      path.join(PUBLIC_ROOT, "generated-pdfs")
+      STORAGE_ROOT,
+      path.join(STORAGE_ROOT, "uploads"),
+      path.join(STORAGE_ROOT, "generated-pdfs")
     ]);
     let current = startDir;
 
-    while (current.startsWith(PUBLIC_ROOT) && !stopDirs.has(current)) {
+    while (current.startsWith(STORAGE_ROOT) && !stopDirs.has(current)) {
       try {
         await fs.rmdir(current);
       } catch {

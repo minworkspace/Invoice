@@ -220,9 +220,9 @@ getFileUrl()
 getStorageUsage()
 ```
 
-The current provider is `LocalStorageProvider`, which stores files under `public/uploads` for early-stage Hostinger deployment and easy WhatsApp sharing. App PDF downloads use a tenant-checked API route, but public upload URLs are still intended for MVP sharing links. Before scaling or handling highly sensitive PDFs, migrate the provider to signed private URLs with S3 or Cloudflare R2.
+The current provider is `LocalStorageProvider`. In local development it stores files under `public/uploads`. In production it stores files under the absolute `STORAGE_ROOT` directory, outside the deployed release, so replacing the Node.js application does not delete logos, chops, or generated PDFs. Existing `/uploads/...` URLs are served by lightweight Node routes and do not change when the physical storage root changes. App PDF downloads use a tenant-checked API route, but public upload URLs are still intended for MVP sharing links. Before scaling or handling highly sensitive PDFs, migrate the provider to signed private URLs with S3 or Cloudflare R2.
 
-Company assets are stored as file paths/URLs only. MySQL does not store base64 images or PDF blobs. Logo/chop uploads are limited to 2MB and validated by MIME type plus basic file signatures. SVG uploads are accepted only after basic unsafe-content checks; PNG/JPEG remain the safest choice for generated PDF embedding.
+Company assets are stored as file paths/URLs only. MySQL does not store base64 images or PDF blobs. Logo/chop uploads are limited to 2MB and validated by MIME type plus basic file signatures. PNG and JPEG are supported so the same asset can be embedded reliably in generated PDFs.
 
 ## Hostinger Node.js Notes
 
@@ -233,8 +233,8 @@ Company assets are stored as file paths/URLs only. MySQL does not store base64 i
 - It avoids Vercel-only storage and serverless-only assumptions.
 - Set the Hostinger Node.js app startup command to `yarn start`.
 - Set `NEXT_PUBLIC_APP_URL` to your production URL so WhatsApp messages include correct links.
-- Ensure the deployed Node.js process can write to `public/uploads`. The app auto-creates nested upload/PDF folders when saving files.
-- Back up both MySQL and `public/uploads`. The database contains document metadata, while generated PDFs, logos, and chops live on disk.
+- Set `STORAGE_ROOT` to an absolute writable directory outside the deployed application folder. The app auto-creates nested upload/PDF folders and copies any surviving legacy files from `public/uploads` on startup without overwriting persistent files.
+- Back up both MySQL and `STORAGE_ROOT`. The database contains document metadata, while generated PDFs, logos, and chops live on disk. A database backup alone does not contain uploaded assets.
 - Do not run `yarn seed` automatically in production. Use it manually only when you intentionally want to create or update the Super Admin. Keep `SEED_DEMO_DATA=false` in production.
 - Future storage migration path: implement `S3StorageProvider` or `CloudflareR2StorageProvider` behind `lib/storage` without changing invoice/PDF/logo business logic.
 
@@ -246,7 +246,10 @@ Configure these in Hostinger, not in git:
 DATABASE_URL="mysql://USER:PASSWORD@HOST:3306/DATABASE"
 AUTH_SECRET="a-long-random-production-secret"
 NEXT_PUBLIC_APP_URL="https://your-domain.com"
+STORAGE_ROOT="/home/USER/invoice-app-storage"
 ```
+
+`STORAGE_ROOT` must not be inside the Git checkout, `.next`, `public`, or the Hostinger release directory. Use a directory owned by the hosting account that remains in place between deployments. It is required at production startup; the app deliberately refuses to start without it rather than risk writing customer assets into a disposable release directory.
 
 Admin bootstrap and optional seed variables:
 
@@ -335,9 +338,14 @@ The post-build deploy prep now makes sure this folder includes:
 - `node_modules/@prisma`
 - `public`
 - `tmp`
+- `scripts/prepare-storage.mjs`
 - `prisma/schema.prisma`
 - `prisma/migrations`
 - `.next/static`
+
+The deploy prep verifies that every file from `.next/static` was copied into
+`.next/standalone/.next/static`. A missing or incomplete static bundle now fails the build instead of
+publishing an app whose authenticated pages return chunk `404` errors.
 
 It also removes copied env files from the standalone output, so `.env` and `.env.example` are not shipped as deployment artifacts.
 
@@ -357,7 +365,15 @@ Invoice App requires Node.js >= 20.11.0.
 
 When that appears, change the Hostinger Node.js runtime/version setting to Node 20 LTS or newer, then rebuild and restart. Next.js 15 relies on modern Web APIs such as `Request`, so older Node runtimes can produce a 503 before the app can render any page.
 
+If a browser tab was left open during a deployment, it can briefly reference JavaScript chunks from
+the previous build. Page and RSC responses are sent with `no-store`, and the root page includes a
+single guarded cache-busting reload for missing Next.js chunks. If a browser still shows old chunk
+`404` errors after deployment, close that tab or clear the site's cached website data once, then open
+the login page again.
+
 ### Running Prisma Migrations On Hostinger
+
+At application startup, `scripts/prepare-storage.mjs` verifies that persistent storage is writable and creates its required folders before `server.js` starts. If storage cannot be prepared, startup fails clearly rather than accepting uploads into a disposable release directory.
 
 If you deploy from the standalone output folder, the normal Hostinger deployment path is:
 
@@ -388,6 +404,18 @@ yarn start
 - URL-encode special characters in the database password. For example, `#` becomes `%23`, `@` becomes `%40`, `%` becomes `%25`, `/` becomes `%2F`, `?` becomes `%3F`, and `&` becomes `%26`.
 - If Prisma reports `P1000`, the app reached MySQL but MySQL rejected the username/password for that host. Re-enter the database password in Hostinger and update `DATABASE_URL` with the exact encoded password.
 - Keep regular MySQL backups before and after deployments that run migrations.
+- `prisma migrate deploy` only applies committed migrations and does not run the demo seed or reset the database. Review new migration SQL before deployment and keep a current backup; application code cannot protect against an intentionally destructive future migration or a hosting-level database deletion.
+
+### Persistent Storage Migration
+
+Before the first deployment containing persistent storage support:
+
+1. Create a writable directory outside the application deployment, for example `/home/USER/invoice-app-storage`. Replace `USER` with the real Hostinger account home path; do not enter the example literally.
+2. Set that exact absolute path as `STORAGE_ROOT` in Hostinger. Startup performs a write test and fails clearly if the directory is not persistent or writable.
+3. If the current release still contains `public/uploads` or `public/generated-pdfs`, copy those folders into `STORAGE_ROOT` before removing the old release. The startup script also performs this copy automatically when the legacy folders are visible to the new process.
+4. Back up `STORAGE_ROOT` together with MySQL after confirming logos, chops, and existing PDFs load.
+
+Files already deleted by an earlier deployment cannot be reconstructed from their database URL. Restore them from a Hostinger backup or re-upload the company logo/chop and regenerate affected PDFs.
 
 ### GitHub Safety
 

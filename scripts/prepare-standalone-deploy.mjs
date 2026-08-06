@@ -43,15 +43,57 @@ async function copyDirectory(sourcePath, destinationPath) {
   await fs.cp(sourcePath, destinationPath, { recursive: true, force: true });
 }
 
-async function resetPublicRuntimeFolders() {
+async function listRelativeFiles(rootDir, currentDir = rootDir) {
+  if (!(await pathExists(currentDir))) return [];
+
+  const entries = await fs.readdir(currentDir, { withFileTypes: true });
+  const files = [];
+
+  for (const entry of entries) {
+    const absolutePath = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      files.push(...(await listRelativeFiles(rootDir, absolutePath)));
+    } else if (entry.isFile()) {
+      files.push(path.relative(rootDir, absolutePath));
+    }
+  }
+
+  return files.sort();
+}
+
+async function copyAndVerifyStaticAssets() {
+  const sourceStaticDir = path.join(nextDir, "static");
+  const standaloneStaticDir = path.join(standaloneNextDir, "static");
+  const sourceFiles = await listRelativeFiles(sourceStaticDir);
+
+  if (sourceFiles.length === 0) {
+    throw new Error("Next.js static build assets were not found in .next/static.");
+  }
+
+  await removeIfExists(standaloneStaticDir);
+  await copyDirectory(sourceStaticDir, standaloneStaticDir);
+
+  const copiedFiles = await listRelativeFiles(standaloneStaticDir);
+  const copiedFileSet = new Set(copiedFiles);
+  const missingFiles = sourceFiles.filter((filename) => !copiedFileSet.has(filename));
+
+  if (sourceFiles.length !== copiedFiles.length || missingFiles.length > 0) {
+    throw new Error(
+      `Standalone static asset verification failed. Expected ${sourceFiles.length} files, copied ${copiedFiles.length}.` +
+        (missingFiles.length > 0 ? ` Missing: ${missingFiles.slice(0, 5).join(", ")}` : "")
+    );
+  }
+
+  console.log(`Verified ${copiedFiles.length} Next.js static assets in the standalone deploy output.`);
+}
+
+async function ensurePublicRuntimeFolders() {
   const generatedDir = path.join(standalonePublicDir, "generated-pdfs");
   const uploadsDir = path.join(standalonePublicDir, "uploads");
 
-  await removeIfExists(generatedDir);
   await ensureDir(generatedDir);
   await copyFileIfExists(path.join(sourcePublicDir, "generated-pdfs", ".gitkeep"), path.join(generatedDir, ".gitkeep"));
 
-  await removeIfExists(uploadsDir);
   await ensureDir(uploadsDir);
   await copyFileIfExists(path.join(sourcePublicDir, "uploads", ".gitkeep"), path.join(uploadsDir, ".gitkeep"));
 
@@ -108,7 +150,7 @@ async function rewriteStandalonePackageJson() {
   const packageJson = JSON.parse(await fs.readFile(packagePath, "utf8"));
   packageJson.scripts = {
     ...(packageJson.scripts || {}),
-    start: "node server.js",
+    start: "node scripts/prepare-storage.mjs && node server.js",
     prisma: "prisma",
     "prisma:generate": "prisma generate",
     "migrate:deploy": "prisma migrate deploy"
@@ -157,11 +199,15 @@ async function main() {
     throw new Error("Standalone build output not found. Run next build first.");
   }
 
-  await copyDirectory(path.join(nextDir, "static"), path.join(standaloneNextDir, "static"));
+  await copyAndVerifyStaticAssets();
   await copyPrismaArtifacts();
   await copyPrismaCliPackages();
   await copyPdfKitFontData();
-  await resetPublicRuntimeFolders();
+  await ensurePublicRuntimeFolders();
+  await copyFileIfExists(
+    path.join(root, "scripts", "prepare-storage.mjs"),
+    path.join(standaloneDir, "scripts", "prepare-storage.mjs")
+  );
   await removeEnvFiles();
   await rewriteStandalonePackageJson();
   await patchStandaloneServerRuntimeCheck();
