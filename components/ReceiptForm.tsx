@@ -47,6 +47,8 @@ type ReceiptFormProps = {
     status: string;
     amount: string;
     paymentMethod?: string | null;
+    importantNotes?: string | null;
+    paymentInfo?: string | null;
     notes?: string | null;
     templateKey?: string | null;
   };
@@ -73,6 +75,8 @@ export function ReceiptForm({
   const [status, setStatus] = useState(initial.status);
   const [amount, setAmount] = useState(initial.amount);
   const [paymentMethod, setPaymentMethod] = useState(initial.paymentMethod || "");
+  const [importantNotes, setImportantNotes] = useState(initial.importantNotes || "");
+  const [paymentInfo, setPaymentInfo] = useState(initial.paymentInfo || "");
   const [notes, setNotes] = useState(initial.notes || "");
   const [templateKey, setTemplateKey] = useState<DocumentTemplateKey>(
     getDocumentTemplate(initial.templateKey).key as DocumentTemplateKey
@@ -222,18 +226,45 @@ export function ReceiptForm({
           </section>
 
           <section className="panel">
-            <label>
-              <span className="label">Remarks</span>
-              <textarea
-                className="field min-h-40"
-                name="notes"
-                value={notes}
-                onChange={(event) => {
-                  markDirty();
-                  setNotes(event.target.value);
-                }}
-              />
-            </label>
+            <h3 className="text-lg font-bold">Receipt content</h3>
+            <div className="mt-4 space-y-4">
+              <label>
+                <span className="label">Important notes</span>
+                <textarea
+                  className="field min-h-32"
+                  name="importantNotes"
+                  value={importantNotes}
+                  onChange={(event) => {
+                    markDirty();
+                    setImportantNotes(event.target.value);
+                  }}
+                />
+              </label>
+              <label>
+                <span className="label">Payment info</span>
+                <textarea
+                  className="field min-h-32"
+                  name="paymentInfo"
+                  value={paymentInfo}
+                  onChange={(event) => {
+                    markDirty();
+                    setPaymentInfo(event.target.value);
+                  }}
+                />
+              </label>
+              <label>
+                <span className="label">Remarks</span>
+                <textarea
+                  className="field min-h-40"
+                  name="notes"
+                  value={notes}
+                  onChange={(event) => {
+                    markDirty();
+                    setNotes(event.target.value);
+                  }}
+                />
+              </label>
+            </div>
           </section>
         </div>
 
@@ -280,7 +311,7 @@ export function ReceiptForm({
                     company={company}
                     customer={customer}
                     documentNumber={receiptNumber}
-                    importantNotes={company.importantNotes}
+                    importantNotes={importantNotes}
                     issueDate={receiptDate}
                     items={items.map((item) => ({
                       description: item.description,
@@ -289,7 +320,7 @@ export function ReceiptForm({
                     }))}
                     kind="receipt"
                     paidAmount={amount}
-                    paymentInfo={company.paymentInfo}
+                    paymentInfo={paymentInfo}
                     previewMode
                     refundableDeposit={invoice.refundableDeposit}
                     remarks={notes}
@@ -301,7 +332,7 @@ export function ReceiptForm({
                     company={company}
                     customer={customer}
                     documentNumber={receiptNumber}
-                    importantNotes={company.importantNotes}
+                    importantNotes={importantNotes}
                     issueDate={receiptDate}
                     items={items.map((item) => ({
                       description: item.description,
@@ -310,7 +341,7 @@ export function ReceiptForm({
                     }))}
                     kind="receipt"
                     paidAmount={amount}
-                    paymentInfo={company.paymentInfo}
+                    paymentInfo={paymentInfo}
                     previewMode
                     refundableDeposit={invoice.refundableDeposit}
                     remarks={notes}

@@ -34,6 +34,8 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
         receiptDate: new Date(),
         amount,
         paymentMethod: "Manual",
+        importantNotes: invoice.importantNotes ?? settings.defaultImportantNotes,
+        paymentInfo: invoice.paymentInfo ?? settings.paymentInfo,
         notes: `Receipt generated from invoice ${invoice.invoiceNumber}.`,
         templateKey: normalizeDocumentTemplateKey(settings.defaultReceiptTemplate),
         payments: {

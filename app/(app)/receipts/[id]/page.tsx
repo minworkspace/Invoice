@@ -23,6 +23,16 @@ export default async function ReceiptDetailPage({
   const receipt = await prisma.receipt.findFirst({
     where: { id, companyId: user.companyId },
     include: {
+      company: {
+        select: {
+          settings: {
+            select: {
+              defaultImportantNotes: true,
+              paymentInfo: true
+            }
+          }
+        }
+      },
       customer: true,
       invoice: true,
       payments: { orderBy: { paidAt: "desc" } }
@@ -123,6 +133,14 @@ export default async function ReceiptDetailPage({
             <p className="text-xs font-semibold uppercase tracking-wide text-muted">Notes</p>
             <p className="mt-2 whitespace-pre-line text-sm">{receipt.notes || "-"}</p>
           </div>
+
+          <div className="mt-6 grid gap-5 md:grid-cols-2">
+            <TextPanel
+              title="Important notes"
+              value={receipt.importantNotes ?? receipt.company.settings?.defaultImportantNotes}
+            />
+            <TextPanel title="Payment info" value={receipt.paymentInfo ?? receipt.company.settings?.paymentInfo} />
+          </div>
         </div>
 
         <aside className="panel h-fit space-y-4">
@@ -134,6 +152,15 @@ export default async function ReceiptDetailPage({
         </aside>
       </section>
     </>
+  );
+}
+
+function TextPanel({ title, value }: { title: string; value?: string | null }) {
+  return (
+    <div className="rounded-md border border-line bg-paper p-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted">{title}</p>
+      <p className="mt-2 whitespace-pre-line text-sm">{value || "-"}</p>
+    </div>
   );
 }
 

@@ -39,6 +39,8 @@ async function updateReceiptAction(formData: FormData) {
         receiptDate,
         amount,
         paymentMethod,
+        importantNotes: formString(formData, "importantNotes"),
+        paymentInfo: formString(formData, "paymentInfo"),
         notes: nullableString(formData, "notes"),
         templateKey: normalizeDocumentTemplateKey(formData.get("templateKey")),
         pdfNeedsRegeneration: Boolean(existing.pdfUrl)
@@ -124,8 +126,8 @@ export default async function EditReceiptPage({
           logoUrl: versionedLogoUrl(settings?.logoUrl, settings?.updatedAt),
           chopUrl: versionedLogoUrl(settings?.chopUrl, settings?.updatedAt),
           ssmNumber: settings?.ssmNumber,
-          paymentInfo: settings?.paymentInfo,
-          importantNotes: settings?.defaultImportantNotes
+          paymentInfo: receipt.paymentInfo ?? settings?.paymentInfo,
+          importantNotes: receipt.importantNotes ?? settings?.defaultImportantNotes
         }}
         customer={{
           name: receipt.customer.name,
@@ -147,6 +149,8 @@ export default async function EditReceiptPage({
           status: receipt.status,
           amount: decimalInput(receipt.amount),
           paymentMethod: receipt.paymentMethod,
+          importantNotes: receipt.importantNotes ?? settings?.defaultImportantNotes,
+          paymentInfo: receipt.paymentInfo ?? settings?.paymentInfo,
           notes: receipt.notes,
           templateKey: receipt.templateKey
         }}

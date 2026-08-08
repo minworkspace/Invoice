@@ -1796,8 +1796,8 @@ async function generateReceiptPdf(companyId: string, documentId: string) {
   const context = pdfDocumentContext(DocumentType.RECEIPT, {
     ...receipt,
     items: receipt.invoice.items,
-    paymentInfo: receipt.company.settings?.paymentInfo,
-    importantNotes: receipt.company.settings?.defaultImportantNotes,
+    paymentInfo: receipt.paymentInfo ?? receipt.company.settings?.paymentInfo,
+    importantNotes: receipt.importantNotes ?? receipt.company.settings?.defaultImportantNotes,
     remarks: receipt.notes
   });
   withPdfStage("prepare-fonts", context, () => ensurePdfKitStandardFontData());
@@ -1818,8 +1818,8 @@ async function generateReceiptPdf(companyId: string, documentId: string) {
     total: receipt.invoice.total,
     paidAmount: receipt.amount,
     refundableDeposit: receipt.invoice.refundableDeposit,
-    paymentInfo: receipt.company.settings?.paymentInfo,
-    importantNotes: receipt.company.settings?.defaultImportantNotes,
+    paymentInfo: receipt.paymentInfo ?? receipt.company.settings?.paymentInfo,
+    importantNotes: receipt.importantNotes ?? receipt.company.settings?.defaultImportantNotes,
     remarks: receipt.notes,
     assets
   };
