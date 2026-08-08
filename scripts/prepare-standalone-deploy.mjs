@@ -169,6 +169,35 @@ async function patchStandaloneServerRuntimeCheck() {
   if (source.includes(marker)) return;
 
   const runtimeCheck = `// ${marker}
+process.env.NODE_ENV = "production";
+
+// Hostinger may launch server.js directly instead of running the package start
+// script. Prepare and merge retained browser assets before Next.js starts so an
+// open page from the previous deployment can finish its navigation safely.
+const invoiceAppPath = require("node:path");
+const invoiceAppChildProcess = require("node:child_process");
+const invoiceAppStaticPreparation = invoiceAppChildProcess.spawnSync(
+  process.execPath,
+  [invoiceAppPath.join(__dirname, "scripts", "prepare-static-assets.mjs"), __dirname],
+  { env: process.env, stdio: "inherit" }
+);
+
+if (invoiceAppStaticPreparation.error || invoiceAppStaticPreparation.status !== 0) {
+  console.error(
+    "Invoice App could not prepare retained Next.js browser assets.",
+    invoiceAppStaticPreparation.error || { exitCode: invoiceAppStaticPreparation.status }
+  );
+  process.exit(1);
+}
+
+// Next.js follows Server Action redirects with an internal request to localhost.
+// Hostinger binds the app on IPv4, while Node may otherwise resolve localhost to
+// IPv6 first and briefly return a failed action response after a successful save.
+const invoiceAppDns = require("node:dns");
+if (typeof invoiceAppDns.setDefaultResultOrder === "function") {
+  invoiceAppDns.setDefaultResultOrder("ipv4first");
+}
+
 const invoiceAppMinimumNode = { major: 20, minor: 11, patch: 0 };
 const invoiceAppNodeParts = process.versions.node.split(".").map((part) => Number.parseInt(part, 10));
 const invoiceAppNodeMajor = invoiceAppNodeParts[0] || 0;

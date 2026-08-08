@@ -37,7 +37,11 @@ const staleBundleRecoveryScript = `
 
       var url = new URL(window.location.href);
       url.searchParams.set("_bundle", String(now));
-      var delay = state.attempts === 1 ? 100 : state.attempts === 2 ? 750 : 2000;
+      var delay = state.attempts === 1 ? 0 : state.attempts === 2 ? 300 : 1000;
+
+      // Do not leave Next.js' generic client exception page visible while the
+      // browser replaces an outdated deployment bundle.
+      document.documentElement.style.visibility = "hidden";
 
       window.setTimeout(function () {
         window.stop();

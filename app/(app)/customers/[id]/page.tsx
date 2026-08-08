@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { notFound, redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { requireUser } from "@/lib/auth";
@@ -39,7 +40,7 @@ async function updateCustomerAction(formData: FormData) {
     })
   ]);
 
-  redirect(`/customers/${id}`);
+  revalidatePath(`/customers/${id}`);
 }
 
 export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
