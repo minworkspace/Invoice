@@ -50,16 +50,39 @@ async function deleteReceiptTx(tx: Tx, companyId: string, id: string) {
     where: { id, companyId },
     select: {
       id: true,
+      invoiceId: true,
       receiptNumber: true,
       status: true,
-      pdfUrl: true
+      pdfUrl: true,
+      invoice: {
+        select: {
+          status: true,
+          pdfUrl: true
+        }
+      }
     }
   });
 
   if (!receipt) return { deleted: false, pdfUrls: [] as Array<string | null> };
 
+  await tx.payment.deleteMany({
+    where: {
+      companyId,
+      OR: [{ receiptId: receipt.id }, { invoiceId: receipt.invoiceId }]
+    }
+  });
+
   await tx.receipt.delete({
     where: { id: receipt.id }
+  });
+
+  await tx.invoice.update({
+    where: { id: receipt.invoiceId },
+    data: {
+      paidAmount: 0,
+      status: receipt.invoice.status === "PAID" ? "CONFIRMED" : receipt.invoice.status,
+      pdfNeedsRegeneration: Boolean(receipt.invoice.pdfUrl)
+    }
   });
 
   await releaseDocumentNumberIfLatestDraftTx(
@@ -95,6 +118,13 @@ async function deleteInvoiceTx(tx: Tx, companyId: string, id: string) {
   if (!invoice) return { deleted: false, pdfUrls: [] as Array<string | null> };
 
   if (invoice.receipt) {
+    await tx.payment.deleteMany({
+      where: {
+        companyId,
+        OR: [{ invoiceId: invoice.id }, { receiptId: invoice.receipt.id }]
+      }
+    });
+
     await tx.receipt.delete({
       where: { id: invoice.receipt.id }
     });
@@ -106,6 +136,10 @@ async function deleteInvoiceTx(tx: Tx, companyId: string, id: string) {
       invoice.receipt.receiptNumber,
       invoice.receipt.status
     );
+  } else {
+    await tx.payment.deleteMany({
+      where: { companyId, invoiceId: invoice.id }
+    });
   }
 
   await tx.invoice.delete({

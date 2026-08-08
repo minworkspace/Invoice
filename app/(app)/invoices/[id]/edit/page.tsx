@@ -34,6 +34,11 @@ async function updateInvoiceAction(formData: FormData) {
     const customer = await tx.customer.findFirst({ where: { id: customerId, companyId: user.companyId } });
     if (!customer) throw new Error("Customer not found.");
 
+    const linkedReceipt = await tx.receipt.findUnique({
+      where: { invoiceId: id },
+      select: { id: true, pdfUrl: true }
+    });
+
     await tx.invoiceItem.deleteMany({ where: { invoiceId: id, companyId: user.companyId } });
     await tx.invoice.update({
       where: { id },
@@ -59,6 +64,27 @@ async function updateInvoiceAction(formData: FormData) {
           }))
         }
       }
+    });
+
+    if (linkedReceipt) {
+      await tx.receipt.update({
+        where: { id: linkedReceipt.id },
+        data: {
+          customerId,
+          pdfNeedsRegeneration: Boolean(linkedReceipt.pdfUrl)
+        }
+      });
+    }
+
+    await tx.payment.updateMany({
+      where: {
+        companyId: user.companyId,
+        OR: [
+          { invoiceId: id },
+          ...(linkedReceipt ? [{ receiptId: linkedReceipt.id }] : [])
+        ]
+      },
+      data: { customerId }
     });
   });
 

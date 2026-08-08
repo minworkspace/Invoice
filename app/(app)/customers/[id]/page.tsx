@@ -1,47 +1,13 @@
 import Link from "next/link";
-import { revalidatePath } from "next/cache";
 import { notFound } from "next/navigation";
+import { CustomerEditor } from "@/components/CustomerEditor";
+import { CustomerPaymentAction } from "@/components/CustomerPaymentAction";
+import { DeleteCustomerButton } from "@/components/DeleteCustomerButton";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { requireUser } from "@/lib/auth";
-import { sanitizeNullablePhoneDisplay } from "@/lib/document-text";
-import { formString, nullableString } from "@/lib/forms";
 import { money, shortDate } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
-
-async function updateCustomerAction(formData: FormData) {
-  "use server";
-  const user = await requireUser();
-  const id = formString(formData, "id");
-  const nextCustomer = {
-    name: formString(formData, "name"),
-    email: nullableString(formData, "email"),
-    phone: sanitizeNullablePhoneDisplay(formData.get("phone")),
-    whatsapp: sanitizeNullablePhoneDisplay(formData.get("whatsapp")),
-    address: nullableString(formData, "address")
-  };
-
-  await prisma.$transaction([
-    prisma.customer.update({
-      where: { id, companyId: user.companyId },
-      data: nextCustomer
-    }),
-    prisma.invoice.updateMany({
-      where: { companyId: user.companyId, customerId: id, pdfUrl: { not: null } },
-      data: { pdfNeedsRegeneration: true }
-    }),
-    prisma.quotation.updateMany({
-      where: { companyId: user.companyId, customerId: id, pdfUrl: { not: null } },
-      data: { pdfNeedsRegeneration: true }
-    }),
-    prisma.receipt.updateMany({
-      where: { companyId: user.companyId, customerId: id, pdfUrl: { not: null } },
-      data: { pdfNeedsRegeneration: true }
-    })
-  ]);
-
-  revalidatePath(`/customers/${id}`);
-}
 
 export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
@@ -52,7 +18,15 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
     include: {
       invoices: { orderBy: { issueDate: "desc" }, take: 20 },
       quotations: { orderBy: { issueDate: "desc" }, take: 20 },
-      receipts: { orderBy: { receiptDate: "desc" }, take: 20 }
+      receipts: { orderBy: { receiptDate: "desc" }, take: 20 },
+      payments: {
+        orderBy: { paidAt: "desc" },
+        take: 50,
+        include: {
+          invoice: { select: { id: true, invoiceNumber: true, customerId: true } },
+          receipt: { select: { id: true, receiptNumber: true, customerId: true } }
+        }
+      }
     }
   });
 
@@ -87,36 +61,22 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
 
   return (
     <>
-      <PageHeader title={customer.name} eyebrow="Customer history" />
+      <PageHeader
+        title={customer.name}
+        eyebrow="Customer history"
+        actions={<DeleteCustomerButton customerId={customer.id} customerName={customer.name} />}
+      />
 
-      <form action={updateCustomerAction} className="panel mb-6 grid gap-4 lg:grid-cols-2">
-        <input type="hidden" name="id" value={customer.id} />
-        <label>
-          <span className="label">Name</span>
-          <input className="field" name="name" defaultValue={customer.name} required />
-        </label>
-        <label>
-          <span className="label">Email</span>
-          <input className="field" name="email" type="email" defaultValue={customer.email || ""} />
-        </label>
-        <label>
-          <span className="label">Phone</span>
-          <input className="field" name="phone" defaultValue={customer.phone || ""} />
-        </label>
-        <label>
-          <span className="label">WhatsApp</span>
-          <input className="field" name="whatsapp" defaultValue={customer.whatsapp || ""} />
-        </label>
-        <label className="lg:col-span-2">
-          <span className="label">Address</span>
-          <textarea className="field min-h-24" name="address" defaultValue={customer.address || ""} />
-        </label>
-        <div className="lg:col-span-2 flex justify-end">
-          <button className="btn btn-primary" type="submit">
-            Save customer
-          </button>
-        </div>
-      </form>
+      <CustomerEditor
+        customerId={customer.id}
+        initial={{
+          name: customer.name,
+          email: customer.email || "",
+          phone: customer.phone || "",
+          whatsapp: customer.whatsapp || "",
+          address: customer.address || ""
+        }}
+      />
 
       <div className="overflow-hidden rounded-lg border border-line bg-white">
         <table className="w-full min-w-[760px] border-collapse">
@@ -151,6 +111,69 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
         </table>
         {!documents.length ? <p className="p-5 text-sm text-muted">No documents for this customer yet.</p> : null}
       </div>
+
+      <section className="mt-6 overflow-hidden rounded-lg border border-line bg-white">
+        <div className="border-b border-line px-5 py-4">
+          <h2 className="text-lg font-semibold">Payments</h2>
+          <p className="mt-1 text-sm text-muted">
+            Payments remain protected while linked to financial documents. Detached records can be removed here.
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] border-collapse">
+            <thead className="table-head">
+              <tr>
+                <th className="px-4 py-3">Date</th>
+                <th className="px-4 py-3">Amount</th>
+                <th className="px-4 py-3">Method</th>
+                <th className="px-4 py-3">Source</th>
+                <th className="px-4 py-3"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {customer.payments.map((payment) => {
+                const source = payment.receipt || payment.invoice;
+                const sourceCustomerId = payment.receipt?.customerId || payment.invoice?.customerId;
+                const hasWrongCustomer = Boolean(sourceCustomerId && sourceCustomerId !== customer.id);
+
+                return (
+                  <tr key={payment.id}>
+                    <td className="table-cell">{shortDate(payment.paidAt)}</td>
+                    <td className="table-cell font-semibold">{money(payment.amount)}</td>
+                    <td className="table-cell">{payment.method || "-"}</td>
+                    <td className="table-cell">
+                      {payment.receipt ? (
+                        <Link className="font-semibold text-accent" href={`/receipts/${payment.receipt.id}`}>
+                          {payment.receipt.receiptNumber}
+                        </Link>
+                      ) : payment.invoice ? (
+                        <Link className="font-semibold text-accent" href={`/invoices/${payment.invoice.id}`}>
+                          {payment.invoice.invoiceNumber}
+                        </Link>
+                      ) : (
+                        <span className="font-semibold text-[#9D3838]">No linked document</span>
+                      )}
+                      {hasWrongCustomer ? (
+                        <p className="mt-1 text-xs text-[#8A6116]">Linked document belongs to another customer.</p>
+                      ) : null}
+                    </td>
+                    <td className="table-cell text-right">
+                      {!source ? (
+                        <CustomerPaymentAction customerId={customer.id} paymentId={payment.id} mode="delete" />
+                      ) : hasWrongCustomer ? (
+                        <CustomerPaymentAction customerId={customer.id} paymentId={payment.id} mode="repair" />
+                      ) : (
+                        <span className="text-sm text-muted">Protected</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {!customer.payments.length ? <p className="p-5 text-sm text-muted">No payments for this customer.</p> : null}
+      </section>
     </>
   );
 }

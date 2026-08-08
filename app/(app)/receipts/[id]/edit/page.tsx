@@ -16,22 +16,55 @@ async function updateReceiptAction(formData: FormData) {
 
   const existing = await prisma.receipt.findFirst({
     where: { id, companyId: user.companyId },
-    select: { id: true, pdfUrl: true }
+    select: {
+      id: true,
+      invoiceId: true,
+      pdfUrl: true,
+      invoice: { select: { status: true, pdfUrl: true } }
+    }
   });
   if (!existing) throw new Error("Receipt not found.");
 
-  await prisma.receipt.update({
-    where: { id },
-    data: {
-      receiptNumber: formString(formData, "receiptNumber"),
-      status: formStatus(formData),
-      receiptDate: formDate(formData, "receiptDate"),
-      amount: formMoney(formData, "amount"),
-      paymentMethod: nullableString(formData, "paymentMethod"),
-      notes: nullableString(formData, "notes"),
-      templateKey: normalizeDocumentTemplateKey(formData.get("templateKey")),
-      pdfNeedsRegeneration: Boolean(existing.pdfUrl)
-    }
+  const status = formStatus(formData);
+  const receiptDate = formDate(formData, "receiptDate");
+  const amount = formMoney(formData, "amount");
+  const paymentMethod = nullableString(formData, "paymentMethod");
+
+  await prisma.$transaction(async (tx) => {
+    await tx.receipt.update({
+      where: { id },
+      data: {
+        receiptNumber: formString(formData, "receiptNumber"),
+        status,
+        receiptDate,
+        amount,
+        paymentMethod,
+        notes: nullableString(formData, "notes"),
+        templateKey: normalizeDocumentTemplateKey(formData.get("templateKey")),
+        pdfNeedsRegeneration: Boolean(existing.pdfUrl)
+      }
+    });
+
+    await tx.payment.updateMany({
+      where: {
+        companyId: user.companyId,
+        OR: [{ receiptId: id }, { invoiceId: existing.invoiceId }]
+      },
+      data: {
+        amount,
+        paidAt: receiptDate,
+        method: paymentMethod
+      }
+    });
+
+    await tx.invoice.update({
+      where: { id: existing.invoiceId },
+      data: {
+        paidAmount: status === "PAID" ? amount : 0,
+        status: status === "PAID" ? "PAID" : existing.invoice.status === "PAID" ? "CONFIRMED" : existing.invoice.status,
+        pdfNeedsRegeneration: Boolean(existing.invoice.pdfUrl)
+      }
+    });
   });
 
   redirect(`/receipts/${id}/edit?saved=1&preview=final`);

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AdminPager } from "@/components/AdminPager";
+import { DeleteCustomerButton } from "@/components/DeleteCustomerButton";
 import { PageHeader } from "@/components/PageHeader";
 import { pageCount, pageNumber, pagination } from "@/lib/admin-utils";
 import { requireUser } from "@/lib/auth";
@@ -8,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 export default async function CustomersPage({
   searchParams
 }: {
-  searchParams: Promise<{ q?: string; page?: string }>;
+  searchParams: Promise<{ notice?: string; q?: string; page?: string }>;
 }) {
   const user = await requireUser();
   const params = await searchParams;
@@ -45,7 +46,8 @@ export default async function CustomersPage({
           select: {
             invoices: true,
             quotations: true,
-            receipts: true
+            receipts: true,
+            payments: true
           }
         }
       }
@@ -64,6 +66,12 @@ export default async function CustomersPage({
           </Link>
         }
       />
+
+      {params.notice === "customer-deleted" ? (
+        <p className="mb-5 rounded-md border border-[#4E9A68]/30 bg-[#EDF8F0] px-4 py-3 text-sm text-[#267344]" role="status">
+          Customer deleted successfully.
+        </p>
+      ) : null}
 
       <form className="panel mb-5 grid gap-3 md:grid-cols-[1fr_auto]">
         <input className="field" name="q" placeholder="Search by name, email, phone, WhatsApp" defaultValue={q || ""} />
@@ -94,12 +102,17 @@ export default async function CustomersPage({
                   <p className="text-muted">{customer.whatsapp || customer.phone || "-"}</p>
                 </td>
                 <td className="table-cell text-muted">
-                  {customer._count.quotations} quotations, {customer._count.invoices} invoices, {customer._count.receipts} receipts
+                  {customer._count.quotations} quotations, {customer._count.invoices} invoices, {customer._count.receipts} receipts,
+                  {" "}
+                  {customer._count.payments} payments
                 </td>
                 <td className="table-cell text-right">
-                  <Link className="btn btn-secondary" href={`/customers/${customer.id}`}>
-                    View
-                  </Link>
+                  <div className="flex justify-end gap-2">
+                    <Link className="btn btn-secondary" href={`/customers/${customer.id}`}>
+                      View
+                    </Link>
+                    <DeleteCustomerButton customerId={customer.id} customerName={customer.name} />
+                  </div>
                 </td>
               </tr>
             ))}
