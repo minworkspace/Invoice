@@ -150,7 +150,7 @@ async function rewriteStandalonePackageJson() {
   const packageJson = JSON.parse(await fs.readFile(packagePath, "utf8"));
   packageJson.scripts = {
     ...(packageJson.scripts || {}),
-    start: "node scripts/prepare-storage.mjs && node server.js",
+    start: "node scripts/prepare-storage.mjs && node scripts/prepare-static-assets.mjs . && node server.js",
     prisma: "prisma",
     "prisma:generate": "prisma generate",
     "migrate:deploy": "prisma migrate deploy"
@@ -207,6 +207,14 @@ async function main() {
   await copyFileIfExists(
     path.join(root, "scripts", "prepare-storage.mjs"),
     path.join(standaloneDir, "scripts", "prepare-storage.mjs")
+  );
+  await copyFileIfExists(
+    path.join(root, "scripts", "prepare-static-assets.mjs"),
+    path.join(standaloneDir, "scripts", "prepare-static-assets.mjs")
+  );
+  await copyFileIfExists(
+    path.join(root, "scripts", "storage-root.mjs"),
+    path.join(standaloneDir, "scripts", "storage-root.mjs")
   );
   await removeEnvFiles();
   await rewriteStandalonePackageJson();

@@ -339,6 +339,8 @@ The post-build deploy prep now makes sure this folder includes:
 - `public`
 - `tmp`
 - `scripts/prepare-storage.mjs`
+- `scripts/prepare-static-assets.mjs`
+- `scripts/storage-root.mjs`
 - `prisma/schema.prisma`
 - `prisma/migrations`
 - `.next/static`
@@ -373,7 +375,7 @@ the login page again.
 
 ### Running Prisma Migrations On Hostinger
 
-At application startup, `scripts/prepare-storage.mjs` verifies that persistent storage is writable and creates its required folders before `server.js` starts. If storage cannot be prepared, startup fails clearly rather than accepting uploads into a disposable release directory.
+At application startup, `scripts/prepare-storage.mjs` verifies that persistent storage is writable and creates its required folders before `server.js` starts. `scripts/prepare-static-assets.mjs` also retains the current and two previous hashed Next.js static bundles under `STORAGE_ROOT/.next-static-builds`. This keeps tabs opened before a deployment functional after the release changes. If storage or static assets cannot be prepared, startup fails clearly rather than serving a partial deployment.
 
 If you deploy from the standalone output folder, the normal Hostinger deployment path is:
 

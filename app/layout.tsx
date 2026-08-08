@@ -4,7 +4,8 @@ import "./globals.css";
 const staleBundleRecoveryScript = `
 (function () {
   var storageKey = "invoice-app:stale-bundle-reload";
-  var retryWindowMs = 30000;
+  var retryWindowMs = 120000;
+  var maxAttempts = 3;
 
   function messageFrom(reason) {
     if (!reason) return "";
@@ -13,19 +14,35 @@ const staleBundleRecoveryScript = `
   }
 
   function isBundleFailure(message) {
-    return /ChunkLoadError|Loading chunk [^ ]+ failed|Failed to fetch dynamically imported module|e\[o\].*is not a function|e\[o\].*undefined/i.test(message);
+    return /ChunkLoadError|Loading chunk [^ ]+ failed|Failed to fetch dynamically imported module|e\\[o\\].*(?:is not a function|undefined)/i.test(message);
   }
 
   function recover() {
     try {
       var now = Date.now();
-      var lastAttempt = Number(sessionStorage.getItem(storageKey) || "0");
-      if (now - lastAttempt < retryWindowMs) return;
-      sessionStorage.setItem(storageKey, String(now));
+      var state;
+      try {
+        state = JSON.parse(sessionStorage.getItem(storageKey) || "null");
+      } catch (_) {
+        state = null;
+      }
+
+      if (!state || now - Number(state.startedAt || 0) > retryWindowMs) {
+        state = { startedAt: now, attempts: 0 };
+      }
+      if (Number(state.attempts || 0) >= maxAttempts) return;
+
+      state.attempts = Number(state.attempts || 0) + 1;
+      sessionStorage.setItem(storageKey, JSON.stringify(state));
 
       var url = new URL(window.location.href);
       url.searchParams.set("_bundle", String(now));
-      window.location.replace(url.toString());
+      var delay = state.attempts === 1 ? 100 : state.attempts === 2 ? 750 : 2000;
+
+      window.setTimeout(function () {
+        window.stop();
+        window.location.replace(url.toString());
+      }, delay);
     } catch (_) {
       window.location.reload();
     }
@@ -49,10 +66,16 @@ const staleBundleRecoveryScript = `
   window.addEventListener("load", function () {
     try {
       var url = new URL(window.location.href);
-      if (!url.searchParams.has("_bundle")) return;
-      url.searchParams.delete("_bundle");
-      window.history.replaceState(window.history.state, "", url.toString());
+      if (url.searchParams.has("_bundle")) {
+        url.searchParams.delete("_bundle");
+        window.history.replaceState(window.history.state, "", url.toString());
+      }
+      sessionStorage.removeItem(storageKey);
     } catch (_) {}
+  });
+
+  window.addEventListener("pageshow", function (event) {
+    if (event.persisted) recover();
   });
 })();
 `;
