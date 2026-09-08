@@ -108,7 +108,7 @@ export default async function CustomersPage({
                 </td>
                 <td className="table-cell text-right">
                   <div className="flex justify-end gap-2">
-                    <Link className="btn btn-secondary" href={`/customers/${customer.id}`}>
+                    <Link className="btn btn-secondary" href={`/customers/${customer.id}`} prefetch={false}>
                       View
                     </Link>
                     <DeleteCustomerButton customerId={customer.id} customerName={customer.name} />

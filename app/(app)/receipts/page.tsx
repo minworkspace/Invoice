@@ -121,7 +121,7 @@ export default async function ReceiptsPage({
                   <StatusPill status={receipt.status} />
                 </td>
                 <td className="table-cell text-right">
-                  <Link className="btn btn-secondary" href={`/receipts/${receipt.id}`}>
+                  <Link className="btn btn-secondary" href={`/receipts/${receipt.id}`} prefetch={false}>
                     View
                   </Link>
                 </td>

@@ -128,7 +128,7 @@ export default async function QuotationsPage({
                 </td>
                 <td className="table-cell text-muted">{quotation.invoice?.invoiceNumber || "-"}</td>
                 <td className="table-cell text-right">
-                  <Link className="btn btn-secondary" href={`/quotations/${quotation.id}`}>
+                  <Link className="btn btn-secondary" href={`/quotations/${quotation.id}`} prefetch={false}>
                     View
                   </Link>
                 </td>

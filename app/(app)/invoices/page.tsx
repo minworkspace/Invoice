@@ -133,7 +133,7 @@ export default async function InvoicesPage({
                 </td>
                 <td className="table-cell text-muted">{invoice.receipt?.receiptNumber || "-"}</td>
                 <td className="table-cell text-right">
-                  <Link className="btn btn-secondary" href={`/invoices/${invoice.id}`}>
+                  <Link className="btn btn-secondary" href={`/invoices/${invoice.id}`} prefetch={false}>
                     View
                   </Link>
                 </td>

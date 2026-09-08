@@ -206,7 +206,7 @@ function RecentList({
             <div key={row.href} className="rounded-md border border-line p-3 hover:border-brand">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <Link href={row.href} className="font-semibold hover:text-brand">
+                  <Link href={row.href} className="font-semibold hover:text-brand" prefetch={false}>
                     {row.number}
                   </Link>
                   <p className="text-sm text-muted">{row.customer}</p>

@@ -114,7 +114,7 @@ export default async function CustomerDetailPage({
                   <StatusPill status={document.status} />
                 </td>
                 <td className="table-cell text-right">
-                  <Link className="btn btn-secondary" href={document.href}>
+                  <Link className="btn btn-secondary" href={document.href} prefetch={false}>
                     View
                   </Link>
                 </td>
@@ -156,11 +156,19 @@ export default async function CustomerDetailPage({
                     <td className="table-cell">{payment.method || "-"}</td>
                     <td className="table-cell">
                       {payment.receipt ? (
-                        <Link className="font-semibold text-accent" href={`/receipts/${payment.receipt.id}`}>
+                        <Link
+                          className="font-semibold text-accent"
+                          href={`/receipts/${payment.receipt.id}`}
+                          prefetch={false}
+                        >
                           {payment.receipt.receiptNumber}
                         </Link>
                       ) : payment.invoice ? (
-                        <Link className="font-semibold text-accent" href={`/invoices/${payment.invoice.id}`}>
+                        <Link
+                          className="font-semibold text-accent"
+                          href={`/invoices/${payment.invoice.id}`}
+                          prefetch={false}
+                        >
                           {payment.invoice.invoiceNumber}
                         </Link>
                       ) : (
