@@ -9,9 +9,16 @@ import { requireUser } from "@/lib/auth";
 import { money, shortDate } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 
-export default async function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function CustomerDetailPage({
+  params,
+  searchParams
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ created?: string }>;
+}) {
   const user = await requireUser();
   const { id } = await params;
+  const { created } = await searchParams;
 
   const customer = await prisma.customer.findFirst({
     where: { id, companyId: user.companyId },
@@ -66,6 +73,12 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
         eyebrow="Customer history"
         actions={<DeleteCustomerButton customerId={customer.id} customerName={customer.name} />}
       />
+
+      {created === "1" ? (
+        <p className="mb-5 rounded-md border border-[#4E9A68]/30 bg-[#EDF8F0] px-4 py-3 text-sm text-[#267344]" role="status">
+          Customer created successfully.
+        </p>
+      ) : null}
 
       <CustomerEditor
         customerId={customer.id}

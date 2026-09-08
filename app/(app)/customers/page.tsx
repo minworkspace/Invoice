@@ -61,9 +61,9 @@ export default async function CustomersPage({
         title="Customers"
         eyebrow="Contacts"
         actions={
-          <Link href="/customers/new" className="btn btn-primary">
+          <a href="/customers/new" className="btn btn-primary">
             New customer
-          </Link>
+          </a>
         }
       />
 
