@@ -7,6 +7,11 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDatabaseSetupError, isRecoverableDatabaseError } from "@/lib/database";
 import { prisma } from "@/lib/prisma";
+import {
+  logAuthDiagnostic,
+  logSessionDiagnostic,
+  runtimeDiagnosticErrorCode
+} from "@/lib/runtime-diagnostics";
 
 const COOKIE_NAME = "invoice_session";
 
@@ -41,31 +46,48 @@ export async function createSession(userId: string, companyId: string) {
     path: "/",
     maxAge: 60 * 60 * 24 * 30
   });
+  logSessionDiagnostic("success", "created");
 }
 
 export async function clearSession() {
   const cookieStore = await cookies();
   cookieStore.delete(COOKIE_NAME);
+  logSessionDiagnostic("success", "cleared");
 }
 
 export async function getSession(): Promise<SessionPayload | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(COOKIE_NAME)?.value;
-  if (!token) return null;
+  if (!token) {
+    logSessionDiagnostic("failure", "missing");
+    return null;
+  }
 
   try {
     const payload = jwt.verify(token, authSecret()) as SessionPayload;
-    if (!payload.userId || !payload.companyId) return null;
+    if (!payload.userId || !payload.companyId) {
+      logSessionDiagnostic("failure", "invalid");
+      return null;
+    }
+    logSessionDiagnostic("success", "present");
     return payload;
   } catch {
+    logSessionDiagnostic("failure", "invalid");
     return null;
   }
 }
 
 export async function getCurrentUser() {
+  const startedAt = Date.now();
   const session = await getSession();
-  if (!session) return null;
-  if (getDatabaseSetupError()) return null;
+  if (!session) {
+    logAuthDiagnostic("failure", "invalid-session", Date.now() - startedAt);
+    return null;
+  }
+  if (getDatabaseSetupError()) {
+    logAuthDiagnostic("failure", "database-error", Date.now() - startedAt, "DATABASE_URL_INVALID");
+    return null;
+  }
 
   try {
     const user = await prisma.user.findFirst({
@@ -82,12 +104,29 @@ export async function getCurrentUser() {
       }
     });
 
-    if (!user) return null;
-    if (!user.isActive) return null;
-    if (user.role !== UserRole.SUPER_ADMIN && !user.company.isActive) return null;
+    if (!user) {
+      logAuthDiagnostic("failure", "missing-user", Date.now() - startedAt);
+      return null;
+    }
+    if (!user.isActive) {
+      logAuthDiagnostic("failure", "inactive-user", Date.now() - startedAt);
+      return null;
+    }
+    if (user.role !== UserRole.SUPER_ADMIN && !user.company.isActive) {
+      logAuthDiagnostic("failure", "inactive-company", Date.now() - startedAt);
+      return null;
+    }
 
+    logAuthDiagnostic("success", "authenticated", Date.now() - startedAt);
     return user;
   } catch (error) {
+    logAuthDiagnostic(
+      "failure",
+      "database-error",
+      Date.now() - startedAt,
+      runtimeDiagnosticErrorCode(error)
+    );
+
     if (isRecoverableDatabaseError(error)) {
       return null;
     }

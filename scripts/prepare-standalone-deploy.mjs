@@ -210,6 +210,142 @@ process.env.NODE_ENV = "production";
 const invoiceAppInternalPort = Number.parseInt(process.env.PORT || "", 10) || 3000;
 process.env.__NEXT_PRIVATE_ORIGIN = "http://127.0.0.1:" + invoiceAppInternalPort;
 
+// Environment-gated request diagnostics for correlating browser failures with
+// Hostinger worker identity. Only method/path/status and allowlisted operation
+// metadata are logged; query strings, headers, cookies, and payloads are omitted.
+if (process.env.RUNTIME_DIAGNOSTICS === "true") {
+  const invoiceAppHttp = require("node:http");
+  const invoiceAppCrypto = require("node:crypto");
+  const { AsyncLocalStorage: InvoiceAppAsyncLocalStorage } = require("node:async_hooks");
+  const invoiceAppRequestContext = new InvoiceAppAsyncLocalStorage();
+  const invoiceAppOriginalServerEmit = invoiceAppHttp.Server.prototype.emit;
+  const invoiceAppAllowedDetailKeys = new Set([
+    "phase",
+    "result",
+    "reason",
+    "model",
+    "action",
+    "durationMs",
+    "errorCode"
+  ]);
+
+  function invoiceAppSafeDiagnosticValue(value) {
+    if (typeof value === "number") return Number.isFinite(value) ? value : null;
+    if (typeof value === "boolean" || value === null) return value;
+    if (typeof value !== "string") return undefined;
+    return /^[a-z0-9_.:-]{1,80}$/i.test(value) ? value : "[redacted]";
+  }
+
+  function invoiceAppRuntimeDiagnostic(event, details = {}, contextOverride) {
+    const context = contextOverride || invoiceAppRequestContext.getStore();
+    const safeDetails = {};
+
+    for (const [key, value] of Object.entries(details)) {
+      if (!invoiceAppAllowedDetailKeys.has(key)) continue;
+      const safeValue = invoiceAppSafeDiagnosticValue(value);
+      if (safeValue !== undefined) safeDetails[key] = safeValue;
+    }
+
+    console.info(
+      "[runtime-diagnostic] " +
+        JSON.stringify({
+          timestamp: new Date().toISOString(),
+          pid: process.pid,
+          uptimeMs: Math.round(process.uptime() * 1000),
+          event: invoiceAppSafeDiagnosticValue(event) || "unknown",
+          ...(context || {}),
+          ...safeDetails
+        })
+    );
+  }
+
+  globalThis.__invoiceAppRuntimeDiagnostic = invoiceAppRuntimeDiagnostic;
+
+  invoiceAppRuntimeDiagnostic("process-start", {
+    phase: "readying"
+  });
+
+  process.once("exit", (code) => {
+    invoiceAppRuntimeDiagnostic("process-exit", {
+      phase: "stopped",
+      errorCode: String(code)
+    });
+  });
+
+  invoiceAppHttp.Server.prototype.emit = function invoiceAppDiagnosticServerEmit(event, ...args) {
+    if (event !== "request") {
+      return invoiceAppOriginalServerEmit.call(this, event, ...args);
+    }
+
+    const request = args[0];
+    const response = args[1];
+    const method = typeof request?.method === "string" ? request.method.toUpperCase() : "UNKNOWN";
+    let pathname = "/";
+
+    try {
+      pathname = new URL(request?.url || "/", "http://runtime.invalid").pathname;
+    } catch {
+      pathname = "/[invalid-path]";
+    }
+
+    pathname = pathname.replace(
+      /^\/(api\/)?(customers|invoices|quotations|receipts)\/[^/]+/,
+      "/$1$2/[id]"
+    );
+    pathname = pathname
+      .replace(/^\/admin\/companies\/[^/]+/, "/admin/companies/[id]")
+      .replace(/^\/api\/documents\/[^/]+\/[^/]+/, "/api/documents/[type]/[id]")
+      .replace(/\/payments\/[^/]+/, "/payments/[id]");
+
+    if (pathname.startsWith("/_next/") || pathname.startsWith("/uploads/") || pathname.startsWith("/generated-pdfs/")) {
+      return invoiceAppOriginalServerEmit.call(this, event, ...args);
+    }
+
+    const requestId = invoiceAppCrypto.randomBytes(6).toString("hex");
+    const startedAt = Date.now();
+    const kind = request?.headers?.["next-action"]
+      ? "server-action"
+      : request?.headers?.rsc
+        ? "rsc"
+        : request?.headers?.["sec-fetch-dest"] === "document"
+          ? "document"
+          : "fetch";
+    const context = {
+      requestId,
+      method: /^[A-Z]{1,12}$/.test(method) ? method : "UNKNOWN",
+      pathname: pathname.replace(/[\r\n]/g, "").slice(0, 300),
+      kind
+    };
+    let completed = false;
+
+    if (!response.headersSent) {
+      response.setHeader("X-Invoice-Request-Id", requestId);
+    }
+
+    invoiceAppRuntimeDiagnostic("request-start", {}, context);
+
+    response.once("finish", () => {
+      completed = true;
+      invoiceAppRuntimeDiagnostic(
+        "response-finish",
+        { durationMs: Date.now() - startedAt },
+        { ...context, status: response.statusCode }
+      );
+    });
+
+    response.once("close", () => {
+      if (completed) return;
+      invoiceAppRuntimeDiagnostic(
+        "response-close",
+        { durationMs: Date.now() - startedAt },
+        { ...context, status: response.statusCode }
+      );
+    });
+
+    return invoiceAppRequestContext.run(context, () => invoiceAppOriginalServerEmit.call(this, event, ...args));
+  };
+}
+
 // Hostinger may launch server.js directly instead of running the package start
 // script. Prepare and merge retained browser assets before Next.js starts so an
 // open page from the previous deployment can finish its navigation safely.
