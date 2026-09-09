@@ -168,7 +168,7 @@ async function patchStandaloneServerRuntimeCheck() {
   const source = await fs.readFile(serverPath, "utf8");
   if (source.includes(marker)) return;
 
-  const runtimeCheck = `// ${marker}
+  const runtimeCheck = String.raw`// ${marker}
 process.env.NODE_ENV = "production";
 
 // Hostinger may launch server.js directly instead of running the package start
@@ -197,6 +197,103 @@ const invoiceAppDns = require("node:dns");
 if (typeof invoiceAppDns.setDefaultResultOrder === "function") {
   invoiceAppDns.setDefaultResultOrder("ipv4first");
 }
+
+// Next.js logs redirect-follow failures before application code can inspect the
+// underlying Undici error. Preserve that log and add one narrowly scoped,
+// allowlisted diagnostic record without request or environment data.
+const invoiceAppOriginalConsoleError = console.error.bind(console);
+const invoiceAppDiagnosticFields = [
+  "name",
+  "message",
+  "code",
+  "errno",
+  "syscall",
+  "address",
+  "port"
+];
+
+function invoiceAppSanitizeDiagnosticText(value) {
+  if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
+    return undefined;
+  }
+
+  return String(value)
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s\/@:]+:[^\s\/@]+@/gi, "$1[redacted]@")
+    .replace(/\?[^\s#\"'<>]*/g, "?[redacted]")
+    .replace(/#[^\s\"'<>]*/g, "#[redacted]")
+    .replace(/[\r\n]+/g, " ")
+    .slice(0, 500);
+}
+
+function invoiceAppSanitizeHostname(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+
+  const hostname = value.trim();
+  if (hostname.length > 255 || !/^[a-z0-9.:[\]_-]+$/i.test(hostname)) {
+    return "[invalid-hostname]";
+  }
+
+  return hostname;
+}
+
+function invoiceAppSanitizeOrigin(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+
+  try {
+    const origin = new URL(value);
+    return {
+      protocol: origin.protocol.replace(/:$/, ""),
+      hostname: invoiceAppSanitizeHostname(origin.hostname),
+      port: origin.port || null
+    };
+  } catch {
+    return { invalid: true };
+  }
+}
+
+function invoiceAppSafeErrorDetails(error) {
+  if (!error || typeof error !== "object") return null;
+
+  const details = {};
+  for (const field of invoiceAppDiagnosticFields) {
+    const value = invoiceAppSanitizeDiagnosticText(error[field]);
+    if (value !== undefined) details[field] = value;
+  }
+  return details;
+}
+
+console.error = (...args) => {
+  invoiceAppOriginalConsoleError(...args);
+
+  if (args[0] !== "failed to get redirect response") return;
+
+  try {
+    const error = args[1];
+    const cause = error && typeof error === "object" ? error.cause : null;
+    const diagnostic = {
+      runtime: {
+        nodeVersion: process.versions.node,
+        port: invoiceAppSanitizeDiagnosticText(process.env.PORT) || null,
+        hostname: invoiceAppSanitizeHostname(process.env.HOSTNAME),
+        privateOrigin: invoiceAppSanitizeOrigin(process.env.__NEXT_PRIVATE_ORIGIN)
+      },
+      error: invoiceAppSafeErrorDetails(error),
+      cause: invoiceAppSafeErrorDetails(cause)
+    };
+
+    if (cause && typeof cause === "object" && Array.isArray(cause.errors)) {
+      diagnostic.causeErrors = cause.errors.slice(0, 4).map(invoiceAppSafeErrorDetails);
+    }
+
+    invoiceAppOriginalConsoleError(
+      "[redirect-fetch-diagnostic] " + JSON.stringify(diagnostic)
+    );
+  } catch {
+    invoiceAppOriginalConsoleError(
+      "[redirect-fetch-diagnostic] Diagnostic serialization failed without exposing request data."
+    );
+  }
+};
 
 const invoiceAppMinimumNode = { major: 20, minor: 11, patch: 0 };
 const invoiceAppNodeParts = process.versions.node.split(".").map((part) => Number.parseInt(part, 10));
