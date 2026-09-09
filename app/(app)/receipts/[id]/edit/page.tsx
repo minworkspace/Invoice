@@ -1,4 +1,4 @@
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { ReceiptForm } from "@/components/ReceiptForm";
 import { normalizeDocumentTemplateKey } from "@/components/document-templates/template-registry";
 import { PageHeader } from "@/components/PageHeader";
@@ -8,10 +8,14 @@ import { formDate, formMoney, formStatus, formString, nullableString } from "@/l
 import { versionedLogoUrl } from "@/lib/logo-shared";
 import { prisma } from "@/lib/prisma";
 import { ensureCompanySettings } from "@/lib/company-settings";
+import { authorizeCompanyMutation } from "@/lib/mutation-auth";
+import { mutationSuccess } from "@/lib/mutation-result";
 
 async function updateReceiptAction(formData: FormData) {
   "use server";
-  const user = await requireCompanyUser();
+  const authorization = await authorizeCompanyMutation();
+  if (authorization.result) return authorization.result;
+  const user = authorization.user;
   const id = formString(formData, "id");
 
   const existing = await prisma.receipt.findFirst({
@@ -69,7 +73,7 @@ async function updateReceiptAction(formData: FormData) {
     });
   });
 
-  redirect(`/receipts/${id}/edit?saved=1&preview=final`);
+  return mutationSuccess(`/receipts/${id}/edit?saved=1&preview=final`);
 }
 
 export default async function EditReceiptPage({
@@ -112,7 +116,7 @@ export default async function EditReceiptPage({
         action={async (formData) => {
           "use server";
           formData.set("id", receipt.id);
-          await updateReceiptAction(formData);
+          return updateReceiptAction(formData);
         }}
         initialPreviewMode={query.preview === "final" ? "final" : "live"}
         documentId={receipt.id}

@@ -9,6 +9,7 @@ import {
 import { ClassicDocumentPreview } from "@/components/document-templates/ClassicDocumentPreview";
 import { CleanDocumentPreview } from "@/components/document-templates/CleanDocumentPreview";
 import { FinalPdfPreviewFrame } from "@/components/FinalPdfPreviewFrame";
+import { MutationForm, MutationSubmitButton, type MutationAction } from "@/components/MutationForm";
 import { documentTotal, lineTotal } from "@/lib/document-calculations";
 import { sanitizePhoneDisplay } from "@/lib/document-text";
 
@@ -37,7 +38,7 @@ type ItemInput = {
 };
 
 type DocumentFormProps = {
-  action: (formData: FormData) => void | Promise<void>;
+  action: MutationAction;
   company: CompanyPreview;
   customers: CustomerOption[];
   documentId?: string;
@@ -138,7 +139,7 @@ export function DocumentForm({
   const previewNumber = documentNumber || suggestedNumber || `${kind === "invoice" ? "INV" : "QUO"}-00000`;
 
   return (
-    <form action={action} className="space-y-4">
+    <MutationForm action={action} className="space-y-4">
       <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white/95 px-4 py-3 shadow-soft backdrop-blur">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-muted">{documentLabel} editor</p>
@@ -148,9 +149,9 @@ export function DocumentForm({
           <button className="btn btn-secondary" type="button" onClick={() => setShowPreview((current) => !current)}>
             {showPreview ? "Hide Preview" : "Show Preview"}
           </button>
-          <button className="btn btn-primary" type="submit">
+          <MutationSubmitButton className="btn btn-primary" pendingLabel="Saving...">
             {submitLabel}
-          </button>
+          </MutationSubmitButton>
         </div>
       </div>
 
@@ -428,9 +429,9 @@ export function DocumentForm({
           </section>
 
           <div className="flex justify-end gap-2">
-            <button className="btn btn-primary" type="submit">
+            <MutationSubmitButton className="btn btn-primary" pendingLabel="Saving...">
               {submitLabel}
-            </button>
+            </MutationSubmitButton>
           </div>
         </div>
 
@@ -463,7 +464,7 @@ export function DocumentForm({
           </aside>
         ) : null}
       </div>
-    </form>
+    </MutationForm>
   );
 }
 

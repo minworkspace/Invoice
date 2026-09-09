@@ -1,5 +1,4 @@
 import { DocumentType } from "@prisma/client";
-import { redirect } from "next/navigation";
 import { DocumentForm } from "@/components/DocumentForm";
 import { normalizeDocumentTemplateKey } from "@/components/document-templates/template-registry";
 import { PageHeader } from "@/components/PageHeader";
@@ -10,10 +9,14 @@ import { getSuggestedDocumentNumber, reserveDocumentNumberTx } from "@/lib/numbe
 import { versionedLogoUrl } from "@/lib/logo-shared";
 import { prisma } from "@/lib/prisma";
 import { ensureCompanySettings } from "@/lib/company-settings";
+import { authorizeCompanyMutation } from "@/lib/mutation-auth";
+import { mutationSuccess } from "@/lib/mutation-result";
 
 async function createQuotationAction(formData: FormData) {
   "use server";
-  const user = await requireCompanyUser();
+  const authorization = await authorizeCompanyMutation();
+  if (authorization.result) return authorization.result;
+  const user = authorization.user;
   const { items, subtotal, total } = parseLineItems(formData);
 
   const quotation = await prisma.$transaction(async (tx) => {
@@ -48,7 +51,7 @@ async function createQuotationAction(formData: FormData) {
     });
   });
 
-  redirect(`/quotations/${quotation.id}/edit?created=1&preview=final`);
+  return mutationSuccess(`/quotations/${quotation.id}/edit?created=1&preview=final`);
 }
 
 export default async function NewQuotationPage() {

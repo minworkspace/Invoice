@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { AdminPager } from "@/components/AdminPager";
 import { AdminDeleteButton } from "@/components/AdminDeleteButton";
 import { AdminResetPasswordButton } from "@/components/AdminResetPasswordButton";
+import { MutationForm, MutationSubmitButton } from "@/components/MutationForm";
 import { pageCount, pageNumber, pagination } from "@/lib/admin-utils";
 import { requireSuperAdmin } from "@/lib/auth";
 import { shortDate } from "@/lib/format";
@@ -126,13 +127,13 @@ export default async function AdminUsersPage({
                       <span className="self-center text-sm text-muted">Current user</span>
                     ) : (
                       <>
-                        <form action={setUserActiveAction}>
+                        <MutationForm action={setUserActiveAction}>
                           <input name="userId" type="hidden" value={user.id} />
                           <input name="isActive" type="hidden" value={user.isActive ? "false" : "true"} />
-                          <button className="btn btn-secondary h-9" type="submit">
+                          <MutationSubmitButton className="btn btn-secondary h-9" pendingLabel="Saving...">
                             {user.isActive ? "Disable" : "Enable"}
-                          </button>
-                        </form>
+                          </MutationSubmitButton>
+                        </MutationForm>
                         <AdminDeleteButton
                           action={deleteUserAction}
                           buttonLabel="Delete"

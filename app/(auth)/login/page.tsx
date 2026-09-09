@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { UserRole } from "@prisma/client";
-import { redirect } from "next/navigation";
+import { MutationForm, MutationSubmitButton } from "@/components/MutationForm";
 import { createSession, requireGuest, verifyPassword } from "@/lib/auth";
 import { authDatabaseErrorMessage, authDatabaseErrorRedirect, getDatabaseSetupError } from "@/lib/database";
 import { prisma } from "@/lib/prisma";
 import { formString } from "@/lib/forms";
+import { mutationError, mutationSuccess } from "@/lib/mutation-result";
 
 async function loginAction(formData: FormData) {
   "use server";
@@ -13,7 +14,7 @@ async function loginAction(formData: FormData) {
 
   const setupError = getDatabaseSetupError();
   if (setupError) {
-    redirect("/login?error=db-missing");
+    return mutationError(setupError, "/login?error=db-missing");
   }
 
   let user;
@@ -23,18 +24,18 @@ async function loginAction(formData: FormData) {
       include: { company: { select: { isActive: true } } }
     });
   } catch (error) {
-    redirect(authDatabaseErrorRedirect(error, "/login"));
+    return mutationError("The app could not connect to the database.", authDatabaseErrorRedirect(error, "/login"));
   }
 
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
-    redirect("/login?error=invalid");
+    return mutationError("Invalid email or password.", "/login?error=invalid");
   }
   if (!user.isActive || (user.role !== UserRole.SUPER_ADMIN && !user.company.isActive)) {
-    redirect("/login?error=disabled");
+    return mutationError("This account is disabled. Please contact the system owner.", "/login?error=disabled");
   }
 
   await createSession(user.id, user.companyId);
-  redirect(user.role === UserRole.SUPER_ADMIN ? "/admin" : "/dashboard");
+  return mutationSuccess(user.role === UserRole.SUPER_ADMIN ? "/admin" : "/dashboard");
 }
 
 export default async function LoginPage({
@@ -66,7 +67,7 @@ export default async function LoginPage({
           {error}
         </div>
       ) : null}
-      <form action={loginAction} className="space-y-4">
+      <MutationForm action={loginAction} className="space-y-4">
         <label className="block">
           <span className="label">Email</span>
           <input className="field" name="email" type="email" required />
@@ -75,10 +76,10 @@ export default async function LoginPage({
           <span className="label">Password</span>
           <input className="field" name="password" type="password" required />
         </label>
-        <button className="btn btn-primary w-full" type="submit">
+        <MutationSubmitButton className="btn btn-primary w-full" pendingLabel="Logging in...">
           Log in
-        </button>
-      </form>
+        </MutationSubmitButton>
+      </MutationForm>
       <p className="mt-4 text-center text-sm text-muted">
         New company?{" "}
         <Link className="font-semibold text-brand" href="/register">

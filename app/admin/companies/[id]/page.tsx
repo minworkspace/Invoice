@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminDeleteButton } from "@/components/AdminDeleteButton";
 import { AdminResetPasswordButton } from "@/components/AdminResetPasswordButton";
+import { MutationForm, MutationSubmitButton } from "@/components/MutationForm";
 import { getDocumentTemplate } from "@/components/document-templates/template-registry";
 import { StatusPill } from "@/components/StatusPill";
 import { pdfStorageSummary } from "@/lib/admin-utils";
@@ -141,13 +142,13 @@ export default async function AdminCompanyDetailPage({
             </span>
           ) : (
             <>
-              <form action={setCompanyActiveAction}>
+              <MutationForm action={setCompanyActiveAction}>
                 <input name="companyId" type="hidden" value={company.id} />
                 <input name="isActive" type="hidden" value={company.isActive ? "false" : "true"} />
-                <button className="btn btn-primary" type="submit">
+                <MutationSubmitButton className="btn btn-primary" pendingLabel="Saving...">
                   {company.isActive ? "Disable company" : "Enable company"}
-                </button>
-              </form>
+                </MutationSubmitButton>
+              </MutationForm>
               <AdminDeleteButton
                 action={deleteCompanyAction}
                 buttonClassName="btn btn-danger"
@@ -235,13 +236,13 @@ export default async function AdminCompanyDetailPage({
                           <span className="self-center text-sm text-muted">Current user</span>
                         ) : (
                           <>
-                            <form action={setUserActiveAction}>
+                            <MutationForm action={setUserActiveAction}>
                               <input name="userId" type="hidden" value={user.id} />
                               <input name="isActive" type="hidden" value={user.isActive ? "false" : "true"} />
-                              <button className="btn btn-secondary h-9" type="submit">
+                              <MutationSubmitButton className="btn btn-secondary h-9" pendingLabel="Saving...">
                                 {user.isActive ? "Disable" : "Enable"}
-                              </button>
-                            </form>
+                              </MutationSubmitButton>
+                            </MutationForm>
                             <AdminDeleteButton
                               action={deleteUserAction}
                               buttonLabel="Delete"

@@ -1,4 +1,4 @@
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { DocumentForm } from "@/components/DocumentForm";
 import { normalizeDocumentTemplateKey } from "@/components/document-templates/template-registry";
 import { PageHeader } from "@/components/PageHeader";
@@ -16,10 +16,14 @@ import {
 } from "@/lib/forms";
 import { prisma } from "@/lib/prisma";
 import { ensureCompanySettings } from "@/lib/company-settings";
+import { authorizeCompanyMutation } from "@/lib/mutation-auth";
+import { mutationSuccess } from "@/lib/mutation-result";
 
 async function updateInvoiceAction(formData: FormData) {
   "use server";
-  const user = await requireCompanyUser();
+  const authorization = await authorizeCompanyMutation();
+  if (authorization.result) return authorization.result;
+  const user = authorization.user;
   const id = formString(formData, "id");
   const { items, subtotal, total } = parseLineItems(formData);
 
@@ -88,7 +92,7 @@ async function updateInvoiceAction(formData: FormData) {
     });
   });
 
-  redirect(`/invoices/${id}/edit?saved=1&preview=final`);
+  return mutationSuccess(`/invoices/${id}/edit?saved=1&preview=final`);
 }
 
 export default async function EditInvoicePage({
@@ -124,7 +128,7 @@ export default async function EditInvoicePage({
         action={async (formData) => {
           "use server";
           formData.set("id", invoice.id);
-          await updateInvoiceAction(formData);
+          return updateInvoiceAction(formData);
         }}
         company={{
           name: user.company.name,

@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { MutationForm, MutationSubmitButton, type MutationAction } from "@/components/MutationForm";
 
 type AdminDeleteButtonProps = {
-  action: (formData: FormData) => void | Promise<void>;
+  action: MutationAction;
   buttonClassName?: string;
   buttonLabel?: string;
   confirmLabel?: string;
@@ -39,7 +40,7 @@ export function AdminDeleteButton({
             <p className="text-lg font-semibold text-ink">{title}</p>
             <p className="mt-2 text-sm leading-6 text-muted">{description}</p>
 
-            <form action={action} className="mt-5 space-y-4">
+            <MutationForm action={action} className="mt-5 space-y-4">
               {Object.entries(fields).map(([name, value]) => (
                 <input key={name} name={name} type="hidden" value={value} />
               ))}
@@ -60,11 +61,15 @@ export function AdminDeleteButton({
                 <button className="btn btn-secondary" onClick={() => setOpen(false)} type="button">
                   Cancel
                 </button>
-                <button className="btn btn-danger" disabled={!canDelete} type="submit">
+                <MutationSubmitButton
+                  className="btn btn-danger"
+                  disabled={!canDelete}
+                  pendingLabel="Deleting..."
+                >
                   {confirmLabel}
-                </button>
+                </MutationSubmitButton>
               </div>
-            </form>
+            </MutationForm>
           </div>
         </div>
       ) : null}

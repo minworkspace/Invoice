@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 
 type DeleteCustomerButtonProps = {
   customerId: string;
@@ -14,7 +13,6 @@ export function DeleteCustomerButton({
   customerName,
   buttonClassName = "btn btn-danger"
 }: DeleteCustomerButtonProps) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -38,8 +36,7 @@ export function DeleteCustomerButton({
         throw new Error(payload?.error || "The customer could not be deleted. Please try again.");
       }
 
-      router.push("/customers?notice=customer-deleted");
-      router.refresh();
+      window.location.assign("/customers?notice=customer-deleted");
     } catch (deleteError) {
       setError(
         deleteError instanceof Error ? deleteError.message : "The customer could not be deleted. Please try again."

@@ -1,4 +1,4 @@
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { DocumentForm } from "@/components/DocumentForm";
 import { normalizeDocumentTemplateKey } from "@/components/document-templates/template-registry";
 import { PageHeader } from "@/components/PageHeader";
@@ -8,10 +8,14 @@ import { versionedLogoUrl } from "@/lib/logo-shared";
 import { formDate, formStatus, formString, nullableDate, nullableString, parseLineItems } from "@/lib/forms";
 import { prisma } from "@/lib/prisma";
 import { ensureCompanySettings } from "@/lib/company-settings";
+import { authorizeCompanyMutation } from "@/lib/mutation-auth";
+import { mutationSuccess } from "@/lib/mutation-result";
 
 async function updateQuotationAction(formData: FormData) {
   "use server";
-  const user = await requireCompanyUser();
+  const authorization = await authorizeCompanyMutation();
+  if (authorization.result) return authorization.result;
+  const user = authorization.user;
   const id = formString(formData, "id");
   const { items, subtotal, total } = parseLineItems(formData);
 
@@ -52,7 +56,7 @@ async function updateQuotationAction(formData: FormData) {
     });
   });
 
-  redirect(`/quotations/${id}/edit?saved=1&preview=final`);
+  return mutationSuccess(`/quotations/${id}/edit?saved=1&preview=final`);
 }
 
 export default async function EditQuotationPage({
@@ -89,7 +93,7 @@ export default async function EditQuotationPage({
         action={async (formData) => {
           "use server";
           formData.set("id", quotation.id);
-          await updateQuotationAction(formData);
+          return updateQuotationAction(formData);
         }}
         company={{
           name: user.company.name,

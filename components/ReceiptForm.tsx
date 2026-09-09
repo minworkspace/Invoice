@@ -9,9 +9,10 @@ import {
 import { ClassicDocumentPreview } from "@/components/document-templates/ClassicDocumentPreview";
 import { CleanDocumentPreview } from "@/components/document-templates/CleanDocumentPreview";
 import { FinalPdfPreviewFrame } from "@/components/FinalPdfPreviewFrame";
+import { MutationForm, MutationSubmitButton, type MutationAction } from "@/components/MutationForm";
 
 type ReceiptFormProps = {
-  action: (formData: FormData) => void | Promise<void>;
+  action: MutationAction;
   documentId?: string;
   initialPreviewMode?: "live" | "final";
   pdfUrl?: string | null;
@@ -93,7 +94,7 @@ export function ReceiptForm({
   }
 
   return (
-    <form action={action} className="space-y-4">
+    <MutationForm action={action} className="space-y-4">
       <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white/95 px-4 py-3 shadow-soft backdrop-blur">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-muted">Receipt editor</p>
@@ -103,9 +104,9 @@ export function ReceiptForm({
           <button className="btn btn-secondary" type="button" onClick={() => setShowPreview((current) => !current)}>
             {showPreview ? "Hide Preview" : "Show Preview"}
           </button>
-          <button className="btn btn-primary" type="submit">
+          <MutationSubmitButton className="btn btn-primary" pendingLabel="Saving...">
             Save receipt
-          </button>
+          </MutationSubmitButton>
         </div>
       </div>
 
@@ -353,6 +354,6 @@ export function ReceiptForm({
           </aside>
         ) : null}
       </div>
-    </form>
+    </MutationForm>
   );
 }

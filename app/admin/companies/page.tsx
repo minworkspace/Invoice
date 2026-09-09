@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Prisma } from "@prisma/client";
 import { AdminPager } from "@/components/AdminPager";
 import { AdminDeleteButton } from "@/components/AdminDeleteButton";
+import { MutationForm, MutationSubmitButton } from "@/components/MutationForm";
 import { pageCount, pageNumber, pagination } from "@/lib/admin-utils";
 import { requireSuperAdmin } from "@/lib/auth";
 import { shortDate } from "@/lib/format";
@@ -91,7 +92,11 @@ export default async function AdminCompaniesPage({
         </div>
       ) : null}
 
-      <form action={createCompanyWithAdminAction} className="panel grid gap-3 lg:grid-cols-5">
+      <MutationForm
+        action={createCompanyWithAdminAction}
+        className="panel grid gap-3 lg:grid-cols-5"
+        errorClassName="lg:col-span-5 rounded-md border border-[#B64545]/30 bg-[#FDECEC] px-3 py-2 text-sm text-[#9D3838]"
+      >
         <div className="lg:col-span-5">
           <h2 className="text-lg font-bold">Create company account</h2>
           <p className="mt-1 text-sm text-muted">Create a real tenant company and its first Company Admin.</p>
@@ -117,11 +122,11 @@ export default async function AdminCompaniesPage({
           <input className="field" name="adminPassword" type="password" minLength={8} required />
         </label>
         <div className="lg:col-span-5">
-          <button className="btn btn-primary" type="submit">
+          <MutationSubmitButton className="btn btn-primary" pendingLabel="Creating...">
             Create company and admin
-          </button>
+          </MutationSubmitButton>
         </div>
-      </form>
+      </MutationForm>
 
       <form className="panel flex flex-wrap gap-3">
         <input className="field min-w-72 flex-1" name="q" placeholder="Search company name or email" defaultValue={q || ""} />
@@ -176,13 +181,13 @@ export default async function AdminCompaniesPage({
                       <span className="self-center text-sm text-muted">Protected</span>
                     ) : (
                       <>
-                        <form action={setCompanyActiveAction}>
+                        <MutationForm action={setCompanyActiveAction}>
                           <input name="companyId" type="hidden" value={company.id} />
                           <input name="isActive" type="hidden" value={company.isActive ? "false" : "true"} />
-                          <button className="btn btn-secondary h-9" type="submit">
+                          <MutationSubmitButton className="btn btn-secondary h-9" pendingLabel="Saving...">
                             {company.isActive ? "Disable" : "Enable"}
-                          </button>
-                        </form>
+                          </MutationSubmitButton>
+                        </MutationForm>
                         <AdminDeleteButton
                           action={deleteCompanyAction}
                           confirmLabel="Delete company"

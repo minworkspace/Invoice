@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { MutationForm, MutationSubmitButton, type MutationAction } from "@/components/MutationForm";
 
 type AdminResetPasswordButtonProps = {
-  action: (formData: FormData) => void | Promise<void>;
+  action: MutationAction;
   buttonClassName?: string;
   fields: Record<string, string>;
   userName: string;
@@ -34,7 +35,7 @@ export function AdminResetPasswordButton({
               Set a new password with at least 8 characters. The old password hash is replaced securely.
             </p>
 
-            <form action={action} className="mt-5 space-y-4">
+            <MutationForm action={action} className="mt-5 space-y-4">
               {Object.entries(fields).map(([name, value]) => (
                 <input key={name} name={name} type="hidden" value={value} />
               ))}
@@ -69,11 +70,15 @@ export function AdminResetPasswordButton({
                 <button className="btn btn-secondary" onClick={() => setOpen(false)} type="button">
                   Cancel
                 </button>
-                <button className="btn btn-primary" disabled={!canSubmit} type="submit">
+                <MutationSubmitButton
+                  className="btn btn-primary"
+                  disabled={!canSubmit}
+                  pendingLabel="Saving..."
+                >
                   Save new password
-                </button>
+                </MutationSubmitButton>
               </div>
-            </form>
+            </MutationForm>
           </div>
         </div>
       ) : null}

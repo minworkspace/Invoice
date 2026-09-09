@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { MutationForm, MutationSubmitButton } from "@/components/MutationForm";
 import { clearSession } from "@/lib/auth";
+import { mutationSuccess } from "@/lib/mutation-result";
 
 type AdminShellProps = {
   children: React.ReactNode;
@@ -18,7 +19,7 @@ const links = [
 async function logoutAction() {
   "use server";
   await clearSession();
-  redirect("/login");
+  return mutationSuccess("/login");
 }
 
 export function AdminShell({ children, userName }: AdminShellProps) {
@@ -60,11 +61,11 @@ export function AdminShell({ children, userName }: AdminShellProps) {
             </nav>
             <div className="ml-auto flex items-center gap-3">
               <span className="text-sm text-muted">{userName}</span>
-              <form action={logoutAction}>
-                <button className="btn btn-secondary h-9" type="submit">
+              <MutationForm action={logoutAction}>
+                <MutationSubmitButton className="btn btn-secondary h-9" pendingLabel="Logging out...">
                   Log out
-                </button>
-              </form>
+                </MutationSubmitButton>
+              </MutationForm>
             </div>
           </div>
         </header>

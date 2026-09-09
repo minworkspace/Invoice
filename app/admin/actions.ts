@@ -1,10 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
-import { hashPassword, requireSuperAdmin } from "@/lib/auth";
+import { hashPassword } from "@/lib/auth";
 import { defaultCompanySettingsData } from "@/lib/company-settings";
 import { formString } from "@/lib/forms";
+import { authorizeSuperAdminMutation } from "@/lib/mutation-auth";
+import { mutationError, mutationSuccess } from "@/lib/mutation-result";
 import { prisma } from "@/lib/prisma";
 import { deleteFile, deleteFolder } from "@/lib/storage";
 
@@ -18,7 +19,8 @@ function isUniqueConstraintError(error: unknown) {
 }
 
 export async function createCompanyWithAdminAction(formData: FormData) {
-  await requireSuperAdmin();
+  const authorization = await authorizeSuperAdminMutation();
+  if (authorization.result) return authorization.result;
 
   const companyName = formString(formData, "companyName");
   const companyEmail = formString(formData, "companyEmail");
@@ -27,7 +29,10 @@ export async function createCompanyWithAdminAction(formData: FormData) {
   const adminPassword = formString(formData, "adminPassword");
 
   if (!companyName || !adminName || !adminEmail || adminPassword.length < 8) {
-    redirect("/admin/companies?error=invalid-company-admin");
+    return mutationError(
+      "Add a company name, admin name, admin email, and a password with at least 8 characters.",
+      "/admin/companies?error=invalid-company-admin"
+    );
   }
 
   try {
@@ -59,10 +64,13 @@ export async function createCompanyWithAdminAction(formData: FormData) {
     revalidatePath("/admin");
     revalidatePath("/admin/companies");
     revalidatePath("/admin/users");
-    redirect(`/admin/companies/${company.id}?created=1`);
+    return mutationSuccess(`/admin/companies/${company.id}?created=1`);
   } catch (error) {
     if (isUniqueConstraintError(error)) {
-      redirect("/admin/companies?error=admin-email-exists");
+      return mutationError(
+        "That company admin email is already used by another account.",
+        "/admin/companies?error=admin-email-exists"
+      );
     }
 
     throw error;
@@ -70,11 +78,15 @@ export async function createCompanyWithAdminAction(formData: FormData) {
 }
 
 export async function setCompanyActiveAction(formData: FormData) {
-  const admin = await requireSuperAdmin();
+  const authorization = await authorizeSuperAdminMutation();
+  if (authorization.result) return authorization.result;
+  const admin = authorization.user;
   const companyId = formString(formData, "companyId");
   const isActive = formString(formData, "isActive") === "true";
 
-  if (!companyId || (companyId === admin.companyId && !isActive)) return;
+  if (!companyId || (companyId === admin.companyId && !isActive)) {
+    return mutationError("The System Administration company cannot be disabled.");
+  }
 
   await prisma.company.update({
     where: { id: companyId },
@@ -85,14 +97,19 @@ export async function setCompanyActiveAction(formData: FormData) {
   revalidatePath("/admin/companies");
   revalidatePath(`/admin/companies/${companyId}`);
   revalidatePath("/admin/users");
+  return mutationSuccess();
 }
 
 export async function setUserActiveAction(formData: FormData) {
-  const admin = await requireSuperAdmin();
+  const authorization = await authorizeSuperAdminMutation();
+  if (authorization.result) return authorization.result;
+  const admin = authorization.user;
   const userId = formString(formData, "userId");
   const isActive = formString(formData, "isActive") === "true";
 
-  if (!userId || (userId === admin.id && !isActive)) return;
+  if (!userId || (userId === admin.id && !isActive)) {
+    return mutationError("You cannot disable the current Super Admin account.");
+  }
 
   await prisma.user.update({
     where: { id: userId },
@@ -102,15 +119,19 @@ export async function setUserActiveAction(formData: FormData) {
   revalidatePath("/admin");
   revalidatePath("/admin/users");
   revalidatePath("/admin/companies");
+  return mutationSuccess();
 }
 
 export async function resetUserPasswordAction(formData: FormData) {
-  await requireSuperAdmin();
+  const authorization = await authorizeSuperAdminMutation();
+  if (authorization.result) return authorization.result;
   const userId = formString(formData, "userId");
   const password = formString(formData, "password");
   const confirmPassword = formString(formData, "confirmPassword");
 
-  if (!userId || password.length < 8 || password !== confirmPassword) return;
+  if (!userId || password.length < 8 || password !== confirmPassword) {
+    return mutationError("Passwords must match and contain at least 8 characters.");
+  }
 
   await prisma.user.update({
     where: { id: userId },
@@ -122,13 +143,18 @@ export async function resetUserPasswordAction(formData: FormData) {
   revalidatePath("/admin");
   revalidatePath("/admin/users");
   revalidatePath("/admin/companies");
+  return mutationSuccess();
 }
 
 export async function deleteUserAction(formData: FormData) {
-  const admin = await requireSuperAdmin();
+  const authorization = await authorizeSuperAdminMutation();
+  if (authorization.result) return authorization.result;
+  const admin = authorization.user;
   const userId = formString(formData, "userId");
 
-  if (!userId || userId === admin.id) return;
+  if (!userId || userId === admin.id) {
+    return mutationError("You cannot delete the current Super Admin account.");
+  }
 
   await prisma.$transaction(async (tx) => {
     const user = await tx.user.findUnique({
@@ -149,15 +175,21 @@ export async function deleteUserAction(formData: FormData) {
   revalidatePath("/admin");
   revalidatePath("/admin/users");
   revalidatePath("/admin/companies");
+  return mutationSuccess();
 }
 
 export async function deleteCompanyAction(formData: FormData) {
-  const admin = await requireSuperAdmin();
+  const authorization = await authorizeSuperAdminMutation();
+  if (authorization.result) return authorization.result;
+  const admin = authorization.user;
   const companyId = formString(formData, "companyId");
   const confirmation = formString(formData, "confirmation");
 
   if (!companyId || companyId === admin.companyId) {
-    redirect("/admin/companies?error=delete-system-company");
+    return mutationError(
+      "The System Administration company cannot be deleted.",
+      "/admin/companies?error=delete-system-company"
+    );
   }
 
   let filesToDelete: Array<string | null | undefined> = [];
@@ -214,10 +246,16 @@ export async function deleteCompanyAction(formData: FormData) {
   });
 
   if (blockedSuperAdminCompany) {
-    redirect("/admin/companies?error=delete-system-company");
+    return mutationError(
+      "A company that owns a Super Admin account cannot be deleted.",
+      "/admin/companies?error=delete-system-company"
+    );
   }
   if (invalidConfirmation) {
-    redirect("/admin/companies?error=delete-company-confirmation");
+    return mutationError(
+      "Company delete was cancelled because the confirmation text did not match.",
+      "/admin/companies?error=delete-company-confirmation"
+    );
   }
 
   await Promise.all(filesToDelete.map((file) => deleteFile(file)));
@@ -227,5 +265,5 @@ export async function deleteCompanyAction(formData: FormData) {
   revalidatePath("/admin/companies");
   revalidatePath("/admin/users");
   revalidatePath("/admin/documents");
-  redirect("/admin/companies?notice=company-deleted");
+  return mutationSuccess("/admin/companies?notice=company-deleted");
 }

@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { MutationForm, MutationSubmitButton } from "@/components/MutationForm";
 import { createSession, hashPassword, requireGuest } from "@/lib/auth";
 import { authDatabaseErrorMessage, authDatabaseErrorRedirect, getDatabaseSetupError } from "@/lib/database";
 import { formString } from "@/lib/forms";
+import { mutationError, mutationSuccess } from "@/lib/mutation-result";
 import { prisma } from "@/lib/prisma";
 
 async function registerAction(formData: FormData) {
@@ -13,23 +14,23 @@ async function registerAction(formData: FormData) {
   const password = formString(formData, "password");
 
   if (password.length < 8) {
-    redirect("/register?error=password");
+    return mutationError("Password must be at least 8 characters.", "/register?error=password");
   }
 
   const setupError = getDatabaseSetupError();
   if (setupError) {
-    redirect("/register?error=db-missing");
+    return mutationError(setupError, "/register?error=db-missing");
   }
 
   let existingUser;
   try {
     existingUser = await prisma.user.findUnique({ where: { email } });
   } catch (error) {
-    redirect(authDatabaseErrorRedirect(error, "/register"));
+    return mutationError("The app could not connect to the database.", authDatabaseErrorRedirect(error, "/register"));
   }
 
   if (existingUser) {
-    redirect("/register?error=exists");
+    return mutationError("An account with that email already exists.", "/register?error=exists");
   }
 
   try {
@@ -70,10 +71,10 @@ async function registerAction(formData: FormData) {
 
     await createSession(user.id, user.companyId);
   } catch (error) {
-    redirect(authDatabaseErrorRedirect(error, "/register"));
+    return mutationError("The account could not be created.", authDatabaseErrorRedirect(error, "/register"));
   }
 
-  redirect("/dashboard");
+  return mutationSuccess("/dashboard");
 }
 
 export default async function RegisterPage({
@@ -108,7 +109,7 @@ export default async function RegisterPage({
           {error}
         </div>
       ) : null}
-      <form action={registerAction} className="space-y-4">
+      <MutationForm action={registerAction} className="space-y-4">
         <label className="block">
           <span className="label">Company name</span>
           <input className="field" name="companyName" required />
@@ -125,10 +126,10 @@ export default async function RegisterPage({
           <span className="label">Password</span>
           <input className="field" name="password" type="password" minLength={8} required />
         </label>
-        <button className="btn btn-primary w-full" type="submit">
+        <MutationSubmitButton className="btn btn-primary w-full" pendingLabel="Creating account...">
           Create account
-        </button>
-      </form>
+        </MutationSubmitButton>
+      </MutationForm>
       <p className="mt-4 text-center text-sm text-muted">
         Already registered?{" "}
         <Link className="font-semibold text-brand" href="/login">
