@@ -159,6 +159,40 @@ async function rewriteStandalonePackageJson() {
   await fs.writeFile(packagePath, `${JSON.stringify(packageJson, null, 2)}\n`);
 }
 
+async function preserveStandalonePrivateOrigin() {
+  const startServerPath = path.join(
+    standaloneNodeModulesDir,
+    "next",
+    "dist",
+    "server",
+    "lib",
+    "start-server.js"
+  );
+
+  if (!(await pathExists(startServerPath))) {
+    throw new Error("Next.js standalone start-server runtime was not found.");
+  }
+
+  const marker = "Invoice App preserves configured private origin";
+  const source = await fs.readFile(startServerPath, "utf8");
+  if (source.includes(marker)) return;
+
+  const assignment = "process.env.__NEXT_PRIVATE_ORIGIN = appUrl;";
+  const assignmentCount = source.split(assignment).length - 1;
+  if (assignmentCount !== 1) {
+    throw new Error(
+      `Expected one Next.js private-origin assignment, found ${assignmentCount}. Refusing to prepare an unsafe standalone launcher.`
+    );
+  }
+
+  const replacement = [
+    `// ${marker}`,
+    "process.env.__NEXT_PRIVATE_ORIGIN = process.env.__NEXT_PRIVATE_ORIGIN || appUrl;"
+  ].join("\n");
+
+  await fs.writeFile(startServerPath, source.replace(assignment, replacement));
+}
+
 async function patchStandaloneServerRuntimeCheck() {
   const serverPath = path.join(standaloneDir, "server.js");
 
@@ -170,6 +204,11 @@ async function patchStandaloneServerRuntimeCheck() {
 
   const runtimeCheck = String.raw`// ${marker}
 process.env.NODE_ENV = "production";
+
+// Keep the public listener on HOSTNAME while directing Next.js Server Action
+// redirect fetches to a connectable loopback address on the same port.
+const invoiceAppInternalPort = Number.parseInt(process.env.PORT || "", 10) || 3000;
+process.env.__NEXT_PRIVATE_ORIGIN = "http://127.0.0.1:" + invoiceAppInternalPort;
 
 // Hostinger may launch server.js directly instead of running the package start
 // script. Prepare and merge retained browser assets before Next.js starts so an
@@ -344,6 +383,7 @@ async function main() {
   );
   await removeEnvFiles();
   await rewriteStandalonePackageJson();
+  await preserveStandalonePrivateOrigin();
   await patchStandaloneServerRuntimeCheck();
   await ensureDir(path.join(standaloneDir, "tmp"));
 }
