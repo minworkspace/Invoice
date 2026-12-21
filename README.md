@@ -209,7 +209,7 @@ Template keys are stored on each document (`templateKey`) and company defaults l
 
 The version migration registers previously stored PDFs as version 1 at their existing paths and keeps their stored generation dates. It cannot recover files already missing or overwritten by an older release. Hard deletion is blocked for documents with an issued PDF, invoices with an issued linked receipt, and companies with issued PDFs. Cancel a document or disable a company to retain its records.
 
-For rollout, back up MySQL and the complete storage root together, including any legacy PDF folders. Stop older application workers before applying the version migration so they cannot replace legacy files. Use a version-capable build for rollbacks against the upgraded database and storage. Keep legacy file locations accessible to authenticated downloads. Remove proxy or CDN rules that serve the storage folders directly and purge cached public PDF URLs.
+Follow the [Hostinger PDF archive cutover runbook](docs/hostinger-pdf-archive.md) for the legacy-file preflight, migration, release checks and rollback. Use `yarn build:artifact` to prepare the standalone build separately from the production migration.
 
 ## Document amounts and dates
 
@@ -313,6 +313,8 @@ openssl rand -base64 32
 ```
 
 ### Production Deployment Flow
+
+For the first issued-PDF archive upgrade, use the [cutover runbook](docs/hostinger-pdf-archive.md). It separates artifact creation from the guarded migration.
 
 After uploading the repository to Hostinger and configuring environment variables:
 

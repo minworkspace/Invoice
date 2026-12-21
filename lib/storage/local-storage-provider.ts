@@ -5,14 +5,11 @@ import fsSync from "fs";
 import path from "path";
 import { Readable } from "stream";
 import { resolveStorageRoot } from "./storage-root";
+import { normalizeStorageKey, resolveLocalStoragePath, resolvePrivatePdfRoot } from "./local-path";
 import type { SaveFileInput, StorageProvider, StorageUsage } from "./types";
 
 const STORAGE_ROOT = resolveStorageRoot();
-const PUBLIC_ROOT = path.resolve(process.cwd(), "public");
-const relativeToPublic = path.relative(PUBLIC_ROOT, STORAGE_ROOT);
-const PRIVATE_PDF_ROOT = relativeToPublic.startsWith("..") || path.isAbsolute(relativeToPublic)
-  ? STORAGE_ROOT
-  : path.resolve(process.cwd(), ".invoice-storage");
+const PRIVATE_PDF_ROOT = resolvePrivatePdfRoot(STORAGE_ROOT);
 const PUBLIC_URL_PREFIX = "/";
 const USAGE_CACHE_TTL_MS = 60_000;
 const usageCache = new Map<string, { expiresAt: number; usage: StorageUsage }>();
@@ -24,16 +21,6 @@ function logStorageWarning(message: string, details: Record<string, unknown>) {
       Object.entries(details).filter(([, value]) => value !== undefined && value !== null && value !== "")
     )
   );
-}
-
-function normalizeKey(keyOrUrl?: string | null) {
-  if (!keyOrUrl) return null;
-  const withoutQuery = keyOrUrl.split("?")[0] || "";
-  return withoutQuery
-    .replace(/^https?:\/\/[^/]+/i, "")
-    .replace(/^\/+/, "")
-    .replace(/\.\.+/g, "")
-    .replace(/\\/g, "/");
 }
 
 async function writeReadable(readable: Readable, absolutePath: string, flags: string) {
@@ -73,15 +60,7 @@ async function folderSize(folder: string): Promise<StorageUsage> {
 
 export class LocalStorageProvider implements StorageProvider {
   private absolutePathFor(keyOrUrl?: string | null) {
-    const key = normalizeKey(keyOrUrl);
-    if (!key) return null;
-
-    const root = key === "private-pdfs" || key.startsWith("private-pdfs/") ? PRIVATE_PDF_ROOT : STORAGE_ROOT;
-    const absolutePath = path.join(root, key);
-    const relative = path.relative(root, absolutePath);
-    if (relative.startsWith("..") || path.isAbsolute(relative)) return null;
-
-    return absolutePath;
+    return resolveLocalStoragePath(STORAGE_ROOT, keyOrUrl);
   }
 
   private async removeEmptyAncestors(startDir: string) {
@@ -127,7 +106,7 @@ export class LocalStorageProvider implements StorageProvider {
     }
 
     const stat = await fs.stat(absolutePath);
-    const key = normalizeKey(input.key) || input.key;
+    const key = normalizeStorageKey(input.key) || input.key;
     usageCache.clear();
 
     return {
@@ -150,7 +129,7 @@ export class LocalStorageProvider implements StorageProvider {
       try {
         await fs.access(absolutePath);
         logStorageWarning("Storage file deletion failed.", {
-          key: normalizeKey(keyOrUrl),
+          key: normalizeStorageKey(keyOrUrl),
           fileName: path.basename(absolutePath)
         });
       } catch {
@@ -169,14 +148,14 @@ export class LocalStorageProvider implements StorageProvider {
       await this.removeEmptyAncestors(path.dirname(absolutePath));
     } catch {
       logStorageWarning("Storage folder deletion failed.", {
-        key: normalizeKey(prefix),
+        key: normalizeStorageKey(prefix),
         folderName: path.basename(absolutePath)
       });
     }
   }
 
   getFileUrl(keyOrUrl?: string | null) {
-    const key = normalizeKey(keyOrUrl);
+    const key = normalizeStorageKey(keyOrUrl);
     return key && !key.startsWith("private-pdfs/") ? `${PUBLIC_URL_PREFIX}${key}` : null;
   }
 
