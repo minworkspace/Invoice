@@ -8,6 +8,7 @@ import { requireSuperAdmin } from "@/lib/auth";
 import { money, shortDate } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { getLocalFilePath } from "@/lib/storage";
+import { documentPdfHref } from "@/lib/document-pdf-links";
 
 type DocumentKind = "invoice" | "quotation" | "receipt";
 
@@ -23,6 +24,7 @@ type AdminDocumentRow = {
   amount: Prisma.Decimal;
   status: DocumentStatus;
   pdfUrl: string | null;
+  pdfVersion: number;
   pdfAvailable: boolean;
 };
 
@@ -85,6 +87,7 @@ export default async function AdminDocumentsPage({
           total: true,
           status: true,
           pdfUrl: true,
+          pdfVersion: true,
           company: { select: { id: true, name: true } },
           customer: { select: { name: true } }
         }
@@ -103,6 +106,7 @@ export default async function AdminDocumentsPage({
       amount: doc.total,
       status: doc.status,
       pdfUrl: doc.pdfUrl,
+      pdfVersion: doc.pdfVersion,
       pdfAvailable: pdfAvailable(doc.pdfUrl)
     }));
   } else if (type === "quotation") {
@@ -131,6 +135,7 @@ export default async function AdminDocumentsPage({
           total: true,
           status: true,
           pdfUrl: true,
+          pdfVersion: true,
           company: { select: { id: true, name: true } },
           customer: { select: { name: true } }
         }
@@ -149,6 +154,7 @@ export default async function AdminDocumentsPage({
       amount: doc.total,
       status: doc.status,
       pdfUrl: doc.pdfUrl,
+      pdfVersion: doc.pdfVersion,
       pdfAvailable: pdfAvailable(doc.pdfUrl)
     }));
   } else {
@@ -178,6 +184,7 @@ export default async function AdminDocumentsPage({
           amount: true,
           status: true,
           pdfUrl: true,
+          pdfVersion: true,
           company: { select: { id: true, name: true } },
           customer: { select: { name: true } }
         }
@@ -196,6 +203,7 @@ export default async function AdminDocumentsPage({
       amount: doc.amount,
       status: doc.status,
       pdfUrl: doc.pdfUrl,
+      pdfVersion: doc.pdfVersion,
       pdfAvailable: pdfAvailable(doc.pdfUrl)
     }));
   }
@@ -281,8 +289,8 @@ export default async function AdminDocumentsPage({
                   <StatusPill status={row.status} />
                 </td>
                 <td className="table-cell">
-                  {row.pdfAvailable ? (
-                    <a className="font-semibold text-brand" href={`/api/documents/${row.documentType}/${row.id}/pdf?inline=1`} target="_blank" rel="noreferrer">
+                  {row.pdfAvailable && row.pdfVersion > 0 ? (
+                    <a className="font-semibold text-brand" href={documentPdfHref(row.documentType, row.id, row.pdfVersion, true)} target="_blank" rel="noreferrer">
                       View PDF
                     </a>
                   ) : row.pdfUrl ? (

@@ -3,21 +3,11 @@ import "server-only";
 import { DocumentType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { releaseDocumentNumberIfLatestDraftTx } from "@/lib/numbering";
-import { deleteFile } from "@/lib/storage";
-
-type DeleteResult = {
-  deleted: boolean;
-};
+type DeleteResult = "deleted" | "not-found" | "issued";
 
 type Tx = Prisma.TransactionClient;
 
-async function cleanupPdfFiles(urls: Array<string | null | undefined>) {
-  await Promise.all(
-    urls.map((url) => deleteFile(url))
-  );
-}
-
-async function deleteQuotationTx(tx: Tx, companyId: string, id: string) {
+async function deleteQuotationTx(tx: Tx, companyId: string, id: string): Promise<DeleteResult> {
   const quotation = await tx.quotation.findFirst({
     where: { id, companyId },
     select: {
@@ -28,7 +18,8 @@ async function deleteQuotationTx(tx: Tx, companyId: string, id: string) {
     }
   });
 
-  if (!quotation) return { deleted: false, pdfUrls: [] as Array<string | null> };
+  if (!quotation) return "not-found";
+  if (quotation.pdfUrl) return "issued";
 
   await tx.quotation.delete({
     where: { id: quotation.id }
@@ -42,10 +33,10 @@ async function deleteQuotationTx(tx: Tx, companyId: string, id: string) {
     quotation.status
   );
 
-  return { deleted: true, pdfUrls: [quotation.pdfUrl] };
+  return "deleted";
 }
 
-async function deleteReceiptTx(tx: Tx, companyId: string, id: string) {
+async function deleteReceiptTx(tx: Tx, companyId: string, id: string): Promise<DeleteResult> {
   const receipt = await tx.receipt.findFirst({
     where: { id, companyId },
     select: {
@@ -63,7 +54,8 @@ async function deleteReceiptTx(tx: Tx, companyId: string, id: string) {
     }
   });
 
-  if (!receipt) return { deleted: false, pdfUrls: [] as Array<string | null> };
+  if (!receipt) return "not-found";
+  if (receipt.pdfUrl) return "issued";
 
   await tx.payment.deleteMany({
     where: {
@@ -93,10 +85,10 @@ async function deleteReceiptTx(tx: Tx, companyId: string, id: string) {
     receipt.status
   );
 
-  return { deleted: true, pdfUrls: [receipt.pdfUrl] };
+  return "deleted";
 }
 
-async function deleteInvoiceTx(tx: Tx, companyId: string, id: string) {
+async function deleteInvoiceTx(tx: Tx, companyId: string, id: string): Promise<DeleteResult> {
   const invoice = await tx.invoice.findFirst({
     where: { id, companyId },
     select: {
@@ -115,7 +107,8 @@ async function deleteInvoiceTx(tx: Tx, companyId: string, id: string) {
     }
   });
 
-  if (!invoice) return { deleted: false, pdfUrls: [] as Array<string | null> };
+  if (!invoice) return "not-found";
+  if (invoice.pdfUrl || invoice.receipt?.pdfUrl) return "issued";
 
   if (invoice.receipt) {
     await tx.payment.deleteMany({
@@ -154,23 +147,23 @@ async function deleteInvoiceTx(tx: Tx, companyId: string, id: string) {
     invoice.status
   );
 
-  return { deleted: true, pdfUrls: [invoice.pdfUrl, invoice.receipt?.pdfUrl] };
+  return "deleted";
 }
 
 export async function deleteQuotationDocument(companyId: string, id: string): Promise<DeleteResult> {
-  const result = await prisma.$transaction((tx) => deleteQuotationTx(tx, companyId, id));
-  await cleanupPdfFiles(result.pdfUrls);
-  return { deleted: result.deleted };
+  return prisma.$transaction((tx) => deleteQuotationTx(tx, companyId, id), {
+    isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+  });
 }
 
 export async function deleteInvoiceDocument(companyId: string, id: string): Promise<DeleteResult> {
-  const result = await prisma.$transaction((tx) => deleteInvoiceTx(tx, companyId, id));
-  await cleanupPdfFiles(result.pdfUrls);
-  return { deleted: result.deleted };
+  return prisma.$transaction((tx) => deleteInvoiceTx(tx, companyId, id), {
+    isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+  });
 }
 
 export async function deleteReceiptDocument(companyId: string, id: string): Promise<DeleteResult> {
-  const result = await prisma.$transaction((tx) => deleteReceiptTx(tx, companyId, id));
-  await cleanupPdfFiles(result.pdfUrls);
-  return { deleted: result.deleted };
+  return prisma.$transaction((tx) => deleteReceiptTx(tx, companyId, id), {
+    isolationLevel: Prisma.TransactionIsolationLevel.Serializable
+  });
 }

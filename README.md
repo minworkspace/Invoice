@@ -16,7 +16,7 @@ Custom multi-company invoice, quotation, and receipt generator built with Next.j
 - Invoice to receipt generation with duplicate receipt prevention.
 - Editable invoices and quotations after creation.
 - PDF metadata: `pdfUrl`, `pdfGeneratedAt`, and `pdfNeedsRegeneration`.
-- PDF generation stored once under `public/uploads/company-{companyId}`.
+- PDFs stored privately and served through authenticated document routes.
 - Lightweight storage abstraction in `lib/storage` with a local provider for uploads and generated PDFs.
 - WhatsApp send modal with editable number, prefilled message, `wa.me` link, and send log.
 - Search/filter pages for invoices, quotations, receipts, and customers.
@@ -198,16 +198,26 @@ SEED_DEMO_DATA=true yarn seed
 PDFs are generated with `pdfkit` in Node.js and saved to:
 
 ```text
-public/uploads/company-{companyId}/{invoices|quotations|receipts}
+STORAGE_ROOT/private-pdfs/company-{companyId}/issued/{invoice|quotation|receipt}/{documentId}
 ```
 
-Viewing a document does not regenerate the PDF. When invoice or quotation content changes and a PDF already exists, the document is marked with `pdfNeedsRegeneration = true`, and the UI shows a regeneration state.
+The live preview uses the editable document. **Issue PDF** saves an immutable copy. **Issue new PDF version** creates a new file with a separate version number. Edits leave every issued file intact. Use **Issued versions** on the document detail page to open or download an exact version, including after cancellation.
 
 The PDF renderer is centralized in `lib/pdf.ts` so invoice, quotation, and receipt templates can diverge later without changing the data model.
 
-Template keys are stored on each document (`templateKey`) and company defaults live in Company Settings. Live previews stay as HTML; PDFs are generated only when the user clicks generate/regenerate.
+Template keys are stored on each document (`templateKey`) and company defaults live in Company Settings. Each issued PDF captures the values, template and images used at issuance. Historical links include `?version=N`. The unversioned route serves the latest eligible issue for compatibility.
 
-Regenerating a PDF replaces the current deterministic file and deletes any older stored PDF URL for that document, so stale PDFs do not pile up.
+The version migration registers previously stored PDFs as version 1 at their existing paths and keeps their stored generation dates. It cannot recover files already missing or overwritten by an older release. Hard deletion is blocked for documents with an issued PDF, invoices with an issued linked receipt, and companies with issued PDFs. Cancel a document or disable a company to retain its records.
+
+For rollout, back up MySQL and the complete storage root together, including any legacy PDF folders. Stop older application workers before applying the version migration so they cannot replace legacy files. Use a version-capable build for rollbacks against the upgraded database and storage. Keep legacy file locations accessible to authenticated downloads. Remove proxy or CDN rules that serve the storage folders directly and purge cached public PDF URLs.
+
+## Document amounts and dates
+
+Record the amount actually received on a sent or confirmed invoice before generating a receipt. A partial receipt leaves the unpaid balance outstanding. Invoices with a linked receipt take their recorded payment from that receipt. Paid status follows the amount received, including the refundable deposit in the amount due.
+
+Line quantities and prices are rounded to two decimal places before multiplication. Each line is rounded to cents before summing, including in the live preview. Existing totals are kept until a document is edited.
+
+Document date inputs, displays and filters follow the server's local calendar. Keep the application server timezone consistent between releases because existing records store date-times.
 
 ## Local Storage
 
@@ -220,7 +230,7 @@ getFileUrl()
 getStorageUsage()
 ```
 
-The current provider is `LocalStorageProvider`. In local development it stores files under `public/uploads`. In production it stores files under the absolute `STORAGE_ROOT` directory, outside the deployed release, so replacing the Node.js application does not delete logos, chops, or generated PDFs. Existing `/uploads/...` URLs are served by lightweight Node routes and do not change when the physical storage root changes. App PDF downloads use a tenant-checked API route, but public upload URLs are still intended for MVP sharing links. Before scaling or handling highly sensitive PDFs, migrate the provider to signed private URLs with S3 or Cloudflare R2.
+The current provider is `LocalStorageProvider`. With the development defaults, logos/chops live under `public/uploads` and new PDFs under `.invoice-storage/private-pdfs`. In production the absolute `STORAGE_ROOT` directory stays outside the release. Company logo and chop URLs remain public. PDF preview and downloads resolve through the tenant-checked API and send `Cache-Control: private, no-store`.
 
 Company assets are stored as file paths/URLs only. MySQL does not store base64 images or PDF blobs. Logo/chop uploads are limited to 2MB and validated by MIME type plus basic file signatures. PNG and JPEG are supported so the same asset can be embedded reliably in generated PDFs.
 

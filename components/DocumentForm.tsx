@@ -10,7 +10,7 @@ import { ClassicDocumentPreview } from "@/components/document-templates/ClassicD
 import { CleanDocumentPreview } from "@/components/document-templates/CleanDocumentPreview";
 import { FinalPdfPreviewFrame } from "@/components/FinalPdfPreviewFrame";
 import { MutationForm, MutationSubmitButton, type MutationAction } from "@/components/MutationForm";
-import { documentTotal, lineTotal } from "@/lib/document-calculations";
+import { fromMinor, lineItemAmounts, minorNumber, toMinor, zeroMinor } from "@/lib/document-calculations";
 import { sanitizePhoneDisplay } from "@/lib/document-text";
 
 type CustomerOption = {
@@ -43,9 +43,10 @@ type DocumentFormProps = {
   customers: CustomerOption[];
   documentId?: string;
   initialPreviewMode?: "live" | "final";
-  pdfUrl?: string | null;
+  pdfVersion?: number;
   pdfNeedsRegeneration?: boolean;
   kind: "invoice" | "quotation";
+  paymentManagedByReceipt?: boolean;
   submitLabel: string;
   suggestedNumber?: string;
   initial?: {
@@ -84,9 +85,10 @@ export function DocumentForm({
   customers,
   documentId,
   initialPreviewMode = "live",
-  pdfUrl,
+  pdfVersion,
   pdfNeedsRegeneration,
   kind,
+  paymentManagedByReceipt = false,
   submitLabel,
   suggestedNumber,
   initial
@@ -97,7 +99,7 @@ export function DocumentForm({
   const [customerId, setCustomerId] = useState(initial?.customerId || "");
   const [status, setStatus] = useState(initial?.status || "DRAFT");
   const [issueDate, setIssueDate] = useState(initial?.issueDate || "");
-  const [dueDate, setDueDate] = useState(initial?.dueDate || "");
+  const [dueDate, setDueDate] = useState((kind === "invoice" ? initial?.dueDate : initial?.validUntil) || "");
   const [paidAmount, setPaidAmount] = useState(initial?.paidAmount || "0.00");
   const [refundableDeposit, setRefundableDeposit] = useState(initial?.refundableDeposit || "0.00");
   const [importantNotes, setImportantNotes] = useState(initial?.importantNotes || "");
@@ -116,14 +118,24 @@ export function DocumentForm({
   const normalizedItems = useMemo(
     () =>
       items.map((item) => {
-        return { ...item, lineTotal: lineTotal(item.quantity, item.unitPrice) };
+        const amounts = lineItemAmounts(item.quantity, item.unitPrice);
+        const lineMinor = amounts?.lineTotal ?? zeroMinor;
+        return {
+          ...item,
+          quantity: amounts?.showQuantity ? fromMinor(amounts.quantity) : "",
+          unitPrice: fromMinor(amounts?.unitPrice ?? zeroMinor),
+          lineTotal: minorNumber(lineMinor),
+          lineMinor
+        };
       }),
     [items]
   );
 
-  const subtotal = useMemo(() => documentTotal(normalizedItems), [normalizedItems]);
-  const depositAmount = Number(String(refundableDeposit || "0").replace(/,/g, ""));
-  const displayTotal = kind === "invoice" ? subtotal + (Number.isFinite(depositAmount) ? depositAmount : 0) : subtotal;
+  const subtotal = useMemo(() => normalizedItems.reduce(
+    (sum, item) => item.description.trim() ? sum + item.lineMinor : sum, zeroMinor
+  ), [normalizedItems]);
+  const deposit = toMinor(refundableDeposit) ?? zeroMinor;
+  const displayTotal = minorNumber(kind === "invoice" ? subtotal + deposit : subtotal);
 
   function markDirty() {
     setIsDirty(true);
@@ -140,7 +152,7 @@ export function DocumentForm({
 
   return (
     <MutationForm action={action} className="space-y-4">
-      <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white/95 px-4 py-3 shadow-soft backdrop-blur">
+      <div className="-mx-1 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white/95 px-4 py-3 shadow-soft backdrop-blur lg:sticky lg:top-16 lg:z-20">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-muted">{documentLabel} editor</p>
           <p className="text-sm text-muted">Edit the document and review the live preview beside it.</p>
@@ -155,8 +167,8 @@ export function DocumentForm({
         </div>
       </div>
 
-      <div className={`grid gap-5 ${showPreview ? "lg:grid-cols-[minmax(0,1fr)_minmax(420px,560px)]" : "grid-cols-1"}`}>
-        <div className="order-1 space-y-5">
+      <div className={`grid grid-cols-1 gap-5 ${showPreview ? "xl:grid-cols-[minmax(0,1fr)_minmax(360px,560px)]" : ""}`}>
+        <div className="order-1 min-w-0 space-y-5">
           <section className="panel">
             <SectionHeading title={`${documentLabel} details`} description="Customer, numbering, dates, and status." />
             <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -206,7 +218,7 @@ export function DocumentForm({
                     setStatus(event.target.value);
                   }}
                 >
-                  {statuses.map((statusOption) => (
+                  {statuses.filter((option) => kind !== "invoice" || option !== "PAID" || status === "PAID").map((statusOption) => (
                     <option key={statusOption} value={statusOption}>
                       {statusOption}
                     </option>
@@ -245,21 +257,21 @@ export function DocumentForm({
                   required
                 />
               </label>
+              <label>
+                <span className="label">{kind === "invoice" ? "Due date" : "Valid until"}</span>
+                <input
+                  className="field"
+                  name={kind === "invoice" ? "dueDate" : "validUntil"}
+                  type="date"
+                  value={dueDate}
+                  onChange={(event) => {
+                    markDirty();
+                    setDueDate(event.target.value);
+                  }}
+                />
+              </label>
               {kind === "invoice" ? (
                 <>
-                  <label>
-                    <span className="label">Due date</span>
-                    <input
-                      className="field"
-                      name="dueDate"
-                      type="date"
-                      value={dueDate}
-                      onChange={(event) => {
-                        markDirty();
-                        setDueDate(event.target.value);
-                      }}
-                    />
-                  </label>
                   <label>
                     <span className="label">Paid amount</span>
                     <input
@@ -267,11 +279,15 @@ export function DocumentForm({
                       name="paidAmount"
                       inputMode="decimal"
                       value={paidAmount}
+                      readOnly={paymentManagedByReceipt}
                       onChange={(event) => {
                         markDirty();
                         setPaidAmount(event.target.value);
                       }}
                     />
+                    <span className="mt-1 block text-xs text-muted">
+                      {paymentManagedByReceipt ? "Managed on the linked receipt." : "Enter only money received. Paid status updates on save."}
+                    </span>
                   </label>
                   <label>
                     <span className="label">Refundable deposit</span>
@@ -382,7 +398,7 @@ export function DocumentForm({
               })}
             </div>
             <div className="flex justify-end border-t border-line pt-4">
-              <div className="min-w-64 rounded-md bg-white p-4 text-right">
+              <div className="w-full max-w-64 rounded-md bg-white p-4 text-right">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted">Total</p>
                 <p className="mt-1 text-2xl font-bold">RM {moneyPlain(displayTotal)}</p>
               </div>
@@ -436,7 +452,7 @@ export function DocumentForm({
         </div>
 
         {showPreview ? (
-          <aside className="order-2 lg:sticky lg:top-24 lg:h-[calc(100vh-7rem)]">
+          <aside className="order-2 min-w-0 xl:sticky xl:top-24 xl:h-[calc(100vh-7rem)]">
             <DocumentLivePreview
               company={company}
               customer={selectedCustomer}
@@ -447,17 +463,17 @@ export function DocumentForm({
               issueDate={issueDate}
               items={normalizedItems}
               kind={kind}
-              paidAmount={paidAmount}
+              paidAmount={fromMinor(toMinor(paidAmount) ?? zeroMinor)}
               paymentInfo={paymentInfo}
-              refundableDeposit={refundableDeposit}
+              refundableDeposit={fromMinor(deposit)}
               remarks={remarks}
               status={status}
               templateKey={templateKey}
-              total={subtotal}
+              total={minorNumber(subtotal)}
               documentId={documentId}
               documentType={kind === "invoice" ? "INVOICE" : "QUOTATION"}
               pdfNeedsRegeneration={pdfNeedsRegeneration}
-              pdfUrl={pdfUrl}
+              pdfVersion={pdfVersion}
               hasUnsavedChanges={isDirty}
               initialPreviewMode={initialPreviewMode}
             />
@@ -497,7 +513,7 @@ function DocumentLivePreview({
   documentId,
   documentType,
   pdfNeedsRegeneration,
-  pdfUrl,
+  pdfVersion,
   hasUnsavedChanges,
   initialPreviewMode,
 }: {
@@ -520,7 +536,7 @@ function DocumentLivePreview({
   documentId?: string;
   documentType: "INVOICE" | "QUOTATION";
   pdfNeedsRegeneration?: boolean;
-  pdfUrl?: string | null;
+  pdfVersion?: number;
   hasUnsavedChanges?: boolean;
   initialPreviewMode?: "live" | "final";
 }) {
@@ -569,7 +585,7 @@ function DocumentLivePreview({
             documentType={documentType}
             hasUnsavedChanges={hasUnsavedChanges}
             pdfNeedsRegeneration={pdfNeedsRegeneration}
-            pdfUrl={pdfUrl}
+            pdfVersion={pdfVersion}
           />
         ) : template.key === "clean" ? (
           <CleanDocumentPreview

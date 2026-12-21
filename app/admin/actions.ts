@@ -195,6 +195,7 @@ export async function deleteCompanyAction(formData: FormData) {
   let filesToDelete: Array<string | null | undefined> = [];
   let blockedSuperAdminCompany = false;
   let invalidConfirmation = false;
+  let hasIssuedDocuments = false;
 
   await prisma.$transaction(async (tx) => {
     const company = await tx.company.findUnique({
@@ -202,6 +203,7 @@ export async function deleteCompanyAction(formData: FormData) {
       select: {
         id: true,
         settings: { select: { logoUrl: true, chopUrl: true } },
+        _count: { select: { issuedPdfs: true } },
         name: true,
         users: { where: { role: "SUPER_ADMIN" }, select: { id: true }, take: 1 }
       }
@@ -216,20 +218,22 @@ export async function deleteCompanyAction(formData: FormData) {
       blockedSuperAdminCompany = true;
       return;
     }
+    if (company._count.issuedPdfs > 0) {
+      hasIssuedDocuments = true;
+      return;
+    }
 
     const [invoicePdfs, quotationPdfs, receiptPdfs] = await Promise.all([
       tx.invoice.findMany({ where: { companyId }, select: { pdfUrl: true } }),
       tx.quotation.findMany({ where: { companyId }, select: { pdfUrl: true } }),
       tx.receipt.findMany({ where: { companyId }, select: { pdfUrl: true } })
     ]);
+    if ([...invoicePdfs, ...quotationPdfs, ...receiptPdfs].some((document) => document.pdfUrl)) {
+      hasIssuedDocuments = true;
+      return;
+    }
 
-    filesToDelete = [
-      company.settings?.logoUrl,
-      company.settings?.chopUrl,
-      ...invoicePdfs.map((item) => item.pdfUrl),
-      ...quotationPdfs.map((item) => item.pdfUrl),
-      ...receiptPdfs.map((item) => item.pdfUrl)
-    ];
+    filesToDelete = [company.settings?.logoUrl, company.settings?.chopUrl];
 
     await tx.whatsAppSendLog.deleteMany({ where: { companyId } });
     await tx.payment.deleteMany({ where: { companyId } });
@@ -257,9 +261,16 @@ export async function deleteCompanyAction(formData: FormData) {
       "/admin/companies?error=delete-company-confirmation"
     );
   }
+  if (hasIssuedDocuments) {
+    return mutationError(
+      "A company with issued PDFs cannot be deleted. Disable the company to retain its records.",
+      "/admin/companies?error=issued-documents"
+    );
+  }
 
   await Promise.all(filesToDelete.map((file) => deleteFile(file)));
   await deleteFolder(`uploads/company-${companyId}`);
+  await deleteFolder(`private-pdfs/company-${companyId}`);
 
   revalidatePath("/admin");
   revalidatePath("/admin/companies");

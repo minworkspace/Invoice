@@ -1,4 +1,5 @@
 import type { Decimal } from "@prisma/client/runtime/library";
+export { dateInput } from "@/lib/document-dates";
 
 export function money(value: Decimal | number | string | null | undefined) {
   const amount = Number(value ?? 0);
@@ -23,11 +24,6 @@ export function shortDate(value: Date | string | null | undefined) {
     month: "short",
     year: "numeric"
   }).format(new Date(value));
-}
-
-export function dateInput(value: Date | string | null | undefined) {
-  if (!value) return "";
-  return new Date(value).toISOString().slice(0, 10);
 }
 
 export function decimalInput(value: Decimal | number | string | null | undefined) {

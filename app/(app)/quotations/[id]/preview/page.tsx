@@ -4,6 +4,8 @@ import { FinalPdfPreviewFrame } from "@/components/FinalPdfPreviewFrame";
 import { PageHeader } from "@/components/PageHeader";
 import { requireCompanyUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { documentPdfHref } from "@/lib/document-pdf-links";
+import { IssuedPdfHistory } from "@/components/IssuedPdfHistory";
 
 export default async function QuotationPreviewPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireCompanyUser();
@@ -14,7 +16,7 @@ export default async function QuotationPreviewPage({ params }: { params: Promise
       id: true,
       quotationNumber: true,
       pdfNeedsRegeneration: true,
-      pdfUrl: true
+      pdfVersion: true
     }
   });
 
@@ -30,8 +32,8 @@ export default async function QuotationPreviewPage({ params }: { params: Promise
             <Link className="btn btn-secondary" href={`/quotations/${quotation.id}`}>
               Back to quotation
             </Link>
-            {quotation.pdfUrl && !quotation.pdfNeedsRegeneration ? (
-              <a className="btn btn-primary" href={`/api/documents/quotation/${quotation.id}/pdf`} download>
+            {quotation.pdfVersion > 0 && !quotation.pdfNeedsRegeneration ? (
+              <a className="btn btn-primary" href={documentPdfHref("QUOTATION", quotation.id, quotation.pdfVersion)} download>
                 Download PDF
               </a>
             ) : null}
@@ -44,9 +46,12 @@ export default async function QuotationPreviewPage({ params }: { params: Promise
           documentId={quotation.id}
           documentType="QUOTATION"
           pdfNeedsRegeneration={quotation.pdfNeedsRegeneration}
-          pdfUrl={quotation.pdfUrl}
+          pdfVersion={quotation.pdfVersion}
         />
       </section>
+      {quotation.pdfVersion > 0 ? (
+        <IssuedPdfHistory companyId={user.companyId} documentType="QUOTATION" documentId={quotation.id} />
+      ) : null}
     </>
   );
 }

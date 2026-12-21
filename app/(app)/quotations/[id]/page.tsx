@@ -9,6 +9,8 @@ import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { money, shortDate } from "@/lib/format";
 import { requireCompanyUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { documentPdfHref } from "@/lib/document-pdf-links";
+import { IssuedPdfHistory } from "@/components/IssuedPdfHistory";
 
 export default async function QuotationDetailPage({
   params,
@@ -48,11 +50,11 @@ export default async function QuotationDetailPage({
               <input type="hidden" name="documentType" value={DocumentType.QUOTATION} />
               <input type="hidden" name="documentId" value={quotation.id} />
               <button className="btn btn-secondary" type="submit">
-                {quotation.pdfUrl ? "Regenerate PDF" : "Generate PDF"}
+                {quotation.pdfVersion > 0 ? "Issue new PDF version" : "Issue PDF"}
               </button>
             </form>
-            {quotation.pdfUrl ? (
-              <a className={`btn ${query.pdf === "generated" ? "btn-primary" : "btn-secondary"}`} href={`/api/documents/${DocumentType.QUOTATION}/${quotation.id}/pdf`} download>
+            {quotation.pdfVersion > 0 && !quotation.pdfNeedsRegeneration ? (
+              <a className={`btn ${query.pdf === "generated" ? "btn-primary" : "btn-secondary"}`} href={documentPdfHref(DocumentType.QUOTATION, quotation.id, quotation.pdfVersion)} download>
                 Download PDF
               </a>
             ) : null}
@@ -74,20 +76,23 @@ export default async function QuotationDetailPage({
                 idleLabel="Convert to invoice"
               />
             )}
-            <DeleteDocumentButton
+            {quotation.pdfVersion > 0 ? (
+              <a className="btn btn-secondary" href="#issued-pdfs">Issued versions</a>
+            ) : null}
+            {!quotation.pdfUrl ? <DeleteDocumentButton
               action={`/api/quotations/${quotation.id}/delete`}
               buttonClassName="btn btn-secondary"
               description="This quotation will be permanently deleted. If it is the latest draft quotation, its number will be reused for the next new quotation."
               returnTo="/quotations"
               title="Delete quotation?"
-            />
+            /> : null}
           </>
         }
       />
 
       {query.pdf === "generated" ? (
         <div className="mb-4 rounded-md border border-[#4C9A68]/25 bg-[#E9F7EE] px-3 py-2 text-sm text-[#2F7047]">
-          PDF generated successfully. Use Download PDF to save a copy.
+          PDF version {quotation.pdfVersion} issued and saved in version history.
         </div>
       ) : null}
 
@@ -96,10 +101,17 @@ export default async function QuotationDetailPage({
           PDF generation failed. Please check company settings and uploaded logo/chop files, then try again.
         </div>
       ) : null}
+      {query.error === "pdf-conflict" || query.error === "issued-document" ? (
+        <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {query.error === "pdf-conflict"
+            ? "This document changed while the PDF was being issued. Reload and try again."
+            : "This record has an issued PDF or a linked issued receipt and cannot be deleted."}
+        </p>
+      ) : null}
 
       {quotation.pdfNeedsRegeneration ? (
         <div className="mb-4 rounded-md border border-[#CFAE43]/30 bg-[#FFF8DF] px-3 py-2 text-sm text-[#765B00]">
-          PDF is outdated.
+          The document has changed since its last issued PDF. Earlier versions are available in version history.
         </div>
       ) : null}
 
@@ -146,10 +158,14 @@ export default async function QuotationDetailPage({
 
         <aside className="panel h-fit space-y-4">
           <DetailRow label="Issue date" value={shortDate(quotation.issueDate)} />
+          <DetailRow label="Valid until" value={shortDate(quotation.validUntil)} />
           <DetailRow label="Total" value={money(quotation.total)} strong />
-          <DetailRow label="PDF generated" value={shortDate(quotation.pdfGeneratedAt)} />
+          <DetailRow label="Last issued" value={shortDate(quotation.pdfGeneratedAt)} />
         </aside>
       </section>
+      {quotation.pdfVersion > 0 ? (
+        <IssuedPdfHistory companyId={user.companyId} documentType={DocumentType.QUOTATION} documentId={quotation.id} />
+      ) : null}
     </>
   );
 }

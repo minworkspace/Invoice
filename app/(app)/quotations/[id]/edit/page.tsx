@@ -5,11 +5,11 @@ import { PageHeader } from "@/components/PageHeader";
 import { requireCompanyUser } from "@/lib/auth";
 import { dateInput, decimalInput } from "@/lib/format";
 import { versionedLogoUrl } from "@/lib/logo-shared";
-import { formDate, formStatus, formString, nullableDate, nullableString, parseLineItems } from "@/lib/forms";
+import { FormInputError, formDate, formStatus, formString, nullableDate, nullableString, parseLineItems } from "@/lib/forms";
 import { prisma } from "@/lib/prisma";
 import { ensureCompanySettings } from "@/lib/company-settings";
 import { authorizeCompanyMutation } from "@/lib/mutation-auth";
-import { mutationSuccess } from "@/lib/mutation-result";
+import { mutationError, mutationSuccess } from "@/lib/mutation-result";
 
 async function updateQuotationAction(formData: FormData) {
   "use server";
@@ -17,46 +17,51 @@ async function updateQuotationAction(formData: FormData) {
   if (authorization.result) return authorization.result;
   const user = authorization.user;
   const id = formString(formData, "id");
-  const { items, subtotal, total } = parseLineItems(formData);
+  try {
+    const { items, subtotal, total } = parseLineItems(formData);
 
-  const existing = await prisma.quotation.findFirst({
-    where: { id, companyId: user.companyId },
-    select: { id: true, pdfUrl: true }
-  });
-  if (!existing) throw new Error("Quotation not found.");
-
-  await prisma.$transaction(async (tx) => {
-    const customerId = formString(formData, "customerId");
-    const customer = await tx.customer.findFirst({ where: { id: customerId, companyId: user.companyId } });
-    if (!customer) throw new Error("Customer not found.");
-
-    await tx.quotationItem.deleteMany({ where: { quotationId: id, companyId: user.companyId } });
-    await tx.quotation.update({
-      where: { id },
-      data: {
-        customerId,
-        quotationNumber: formString(formData, "documentNumber"),
-        status: formStatus(formData),
-        issueDate: formDate(formData, "issueDate"),
-        validUntil: nullableDate(formData, "validUntil"),
-        subtotal,
-        total,
-        importantNotes: nullableString(formData, "importantNotes"),
-        paymentInfo: nullableString(formData, "paymentInfo"),
-        remarks: nullableString(formData, "remarks"),
-        templateKey: normalizeDocumentTemplateKey(formData.get("templateKey")),
-        pdfNeedsRegeneration: Boolean(existing.pdfUrl),
-        items: {
-          create: items.map((item) => ({
-            companyId: user.companyId,
-            ...item
-          }))
-        }
-      }
+    const existing = await prisma.quotation.findFirst({
+      where: { id, companyId: user.companyId },
+      select: { id: true, pdfUrl: true }
     });
-  });
+    if (!existing) throw new Error("Quotation not found.");
 
-  return mutationSuccess(`/quotations/${id}/edit?saved=1&preview=final`);
+    await prisma.$transaction(async (tx) => {
+      const customerId = formString(formData, "customerId");
+      const customer = await tx.customer.findFirst({ where: { id: customerId, companyId: user.companyId } });
+      if (!customer) throw new Error("Customer not found.");
+
+      await tx.quotationItem.deleteMany({ where: { quotationId: id, companyId: user.companyId } });
+      await tx.quotation.update({
+        where: { id },
+        data: {
+          customerId,
+          quotationNumber: formString(formData, "documentNumber"),
+          status: formStatus(formData),
+          issueDate: formDate(formData, "issueDate"),
+          validUntil: nullableDate(formData, "validUntil"),
+          subtotal,
+          total,
+          importantNotes: nullableString(formData, "importantNotes"),
+          paymentInfo: nullableString(formData, "paymentInfo"),
+          remarks: nullableString(formData, "remarks"),
+          templateKey: normalizeDocumentTemplateKey(formData.get("templateKey")),
+          pdfNeedsRegeneration: Boolean(existing.pdfUrl),
+          items: {
+            create: items.map((item) => ({
+              companyId: user.companyId,
+              ...item
+            }))
+          }
+        }
+      });
+    });
+
+    return mutationSuccess(`/quotations/${id}/edit?saved=1&preview=final`);
+  } catch (error) {
+    if (error instanceof FormInputError) return mutationError(error.message);
+    throw error;
+  }
 }
 
 export default async function EditQuotationPage({
@@ -115,7 +120,7 @@ export default async function EditQuotationPage({
         kind="quotation"
         initialPreviewMode={query.preview === "final" ? "final" : "live"}
         pdfNeedsRegeneration={quotation.pdfNeedsRegeneration}
-        pdfUrl={quotation.pdfUrl}
+        pdfVersion={quotation.pdfVersion}
         submitLabel="Save quotation"
         initial={{
           documentNumber: quotation.quotationNumber,

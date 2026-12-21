@@ -76,6 +76,11 @@ export default async function AdminCompaniesPage({
           The System Administration company, or any company that owns a Super Admin account, cannot be deleted here.
         </div>
       ) : null}
+      {params.error === "issued-documents" ? (
+        <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          A company with issued PDFs cannot be deleted. Disable the company to retain its records.
+        </p>
+      ) : null}
       {params.error === "delete-company-confirmation" ? (
         <div className="rounded-md border border-[#B64545]/30 bg-[#FDECEC] px-3 py-2 text-sm text-[#9D3838]">
           Company delete was cancelled because the confirmation text did not match.

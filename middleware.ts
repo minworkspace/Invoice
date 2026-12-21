@@ -1,6 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isPublicCompanyImage } from "@/lib/storage/public-assets";
 
 export function middleware(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+  if (
+    /^\/(?:generated-pdfs|private-pdfs)(?:\/|$)/.test(pathname) ||
+    (pathname.startsWith("/uploads/") && !isPublicCompanyImage(pathname.slice(1)))
+  ) {
+    return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
+  }
+
   const response = NextResponse.next();
   const accept = request.headers.get("accept") || "";
 
@@ -12,5 +21,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|uploads|generated-pdfs).*)"]
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"]
 };

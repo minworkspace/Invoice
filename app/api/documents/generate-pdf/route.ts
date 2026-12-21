@@ -2,6 +2,7 @@ import { DocumentType } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { requireCompanyUser } from "@/lib/auth";
 import { describePdfGenerationError, generateDocumentPdf } from "@/lib/pdf";
+import { DocumentIssueConflict } from "@/lib/issued-document-pdfs";
 import { localRedirect } from "@/lib/redirect-response";
 
 export const runtime = "nodejs";
@@ -25,21 +26,23 @@ export async function POST(request: Request) {
         : "receipts";
 
   try {
-    const pdfUrl = await generateDocumentPdf({
+    const { version } = await generateDocumentPdf({
       companyId: user.companyId,
       documentType,
       documentId
     });
 
     if (wantsJson) {
-      return NextResponse.json({
-        pdfUrl,
-        previewUrl: `/api/documents/${documentType.toLowerCase()}/${documentId}/pdf?inline=1&v=${Date.now()}`
-      });
+      return NextResponse.json({ version });
     }
 
     return localRedirect(`/${basePath}/${documentId}?pdf=generated`);
   } catch (error) {
+    if (error instanceof DocumentIssueConflict) {
+      return wantsJson
+        ? NextResponse.json({ error: error.message }, { status: 409 })
+        : localRedirect(`/${basePath}/${documentId}?error=pdf-conflict`);
+    }
     console.error("PDF generation failed", describePdfGenerationError(error, {
       documentType,
       documentId

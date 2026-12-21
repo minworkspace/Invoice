@@ -9,13 +9,14 @@ import {
 import { ClassicDocumentPreview } from "@/components/document-templates/ClassicDocumentPreview";
 import { CleanDocumentPreview } from "@/components/document-templates/CleanDocumentPreview";
 import { FinalPdfPreviewFrame } from "@/components/FinalPdfPreviewFrame";
+import { fromMinor, toMinor, zeroMinor } from "@/lib/document-calculations";
 import { MutationForm, MutationSubmitButton, type MutationAction } from "@/components/MutationForm";
 
 type ReceiptFormProps = {
   action: MutationAction;
   documentId?: string;
   initialPreviewMode?: "live" | "final";
-  pdfUrl?: string | null;
+  pdfVersion?: number;
   pdfNeedsRegeneration?: boolean;
   company: {
     name: string;
@@ -61,7 +62,7 @@ export function ReceiptForm({
   action,
   documentId,
   initialPreviewMode = "live",
-  pdfUrl,
+  pdfVersion,
   pdfNeedsRegeneration,
   company,
   customer,
@@ -83,6 +84,7 @@ export function ReceiptForm({
     getDocumentTemplate(initial.templateKey).key as DocumentTemplateKey
   );
   const template = getDocumentTemplate(templateKey);
+  const received = status === "PAID" ? toMinor(amount) ?? zeroMinor : zeroMinor;
 
   const items = useMemo(
     () => invoice.items.map((item) => ({ ...item, lineTotalNumber: Number(item.lineTotal || 0) })),
@@ -298,13 +300,15 @@ export function ReceiptForm({
                 </div>
               </div>
               <div className="h-[calc(100%-70px)] overflow-auto bg-[#F7F8F5] p-4">
-                {previewMode === "final" ? (
+                {previewMode === "final" && received <= zeroMinor ? (
+                  <p className="p-5 text-sm text-muted">A receipt PDF is available once the payment is posted.</p>
+                ) : previewMode === "final" ? (
                   <FinalPdfPreviewFrame
                     documentId={documentId}
                     documentType="RECEIPT"
                     hasUnsavedChanges={isDirty}
                     pdfNeedsRegeneration={pdfNeedsRegeneration}
-                    pdfUrl={pdfUrl}
+                    pdfVersion={pdfVersion}
                   />
                 ) : template.key === "clean" ? (
                   <CleanDocumentPreview
@@ -320,7 +324,7 @@ export function ReceiptForm({
                       showQuantity: false
                     }))}
                     kind="receipt"
-                    paidAmount={amount}
+                    paidAmount={fromMinor(received)}
                     paymentInfo={paymentInfo}
                     previewMode
                     refundableDeposit={invoice.refundableDeposit}
@@ -341,7 +345,7 @@ export function ReceiptForm({
                       showQuantity: false
                     }))}
                     kind="receipt"
-                    paidAmount={amount}
+                    paidAmount={fromMinor(received)}
                     paymentInfo={paymentInfo}
                     previewMode
                     refundableDeposit={invoice.refundableDeposit}
