@@ -159,7 +159,7 @@ Password: password123
 ```bash
 yarn install
 yarn dev
-yarn build
+yarn build:artifact
 yarn start
 yarn db:health
 yarn prisma generate
@@ -238,8 +238,8 @@ Company assets are stored as file paths/URLs only. MySQL does not store base64 i
 
 - Use Node.js 20 LTS or newer if your Hostinger plan offers it. The app declares `node >=20.11.0` in `package.json`.
 - `.nvmrc` and `.node-version` are included with `20.11.0` so hosts that read version files pick a compatible runtime.
-- Confirm that your exact Hostinger product has Node.js app support. Hostinger's public support docs route Node.js apps to VPS/CloudPanel-style hosting when standard Web/Cloud hosting does not provide root access.
-- This app uses `output: "standalone"` in `next.config.ts`. From the source repo root, `yarn start` runs `node .next/standalone/server.js`. Inside the generated `.next/standalone` deploy folder, the post-build script rewrites the copied start script to `node server.js`, because that folder already contains `server.js` at its root.
+- Confirm that your Hostinger plan supports Node.js apps. Match the build environment to the selected runtime.
+- This app uses `output: "standalone"` in `next.config.ts`. Run `yarn start` from the source root or the generated standalone directory. Each start script prepares storage and static assets before launching the server from its layout.
 - It avoids Vercel-only storage and serverless-only assumptions.
 - Set the Hostinger Node.js app startup command to `yarn start`.
 - Set `NEXT_PUBLIC_APP_URL` to your production URL so WhatsApp messages include correct links.
@@ -314,32 +314,22 @@ openssl rand -base64 32
 
 ### Production Deployment Flow
 
-For the first issued-PDF archive upgrade, use the [cutover runbook](docs/hostinger-pdf-archive.md). It separates artifact creation from the guarded migration.
-
-After uploading the repository to Hostinger and configuring environment variables:
+Build from the reviewed source revision on a Linux environment that matches the target runtime. Set `YARN_NODE_LINKER=node-modules` for the dependency install so the deploy preparation can copy the Prisma packages.
 
 ```bash
 corepack enable
+export YARN_NODE_LINKER=node-modules
 yarn install --immutable
-yarn run build
-yarn start
+yarn build:artifact
 ```
 
-Hostinger only needs `yarn run build` as the build command. The build script now runs these steps in order:
+Set the managed build command explicitly to `yarn build:artifact` when building from source. The default `yarn build` runs `prisma migrate deploy`, so keep it out of production build and redeploy settings. Use [the cutover runbook](docs/hostinger-pdf-archive.md) to back up and verify the legacy PDFs, apply the migration in a separate operator step, and verify the archive. Start the prepared release with `yarn start` after those checks pass.
 
-- `node scripts/print-database-target.mjs`
-- `prisma generate`
-- `prisma migrate deploy`
-- `next build`
-- `node scripts/prepare-standalone-deploy.mjs`
-
-The database target check prints whether `DATABASE_URL` exists, where it was read from, plus the parsed host, port, database name, and username. It never prints the password. If `prisma migrate deploy` fails, the build fails immediately, which keeps deployment errors explicit instead of shipping a half-ready app. Do not use `yarn prisma migrate dev` in production.
-
-If the build log says the database host is `localhost` or `127.0.0.1`, confirm that Hostinger lists `localhost` as the MySQL host for that exact database. Some Hostinger environments use `localhost`; others provide a separate MySQL hostname. The production `DATABASE_URL` should always use the host shown in Hostinger for the selected database.
+Prepare the [manual fallback](docs/hostinger-pdf-archive.md#manual-app-fallback-after-the-archive-migration) before scheduling the cutover.
 
 ### Standalone Output Contents
 
-After `yarn build`, the deployable Hostinger folder is `.next/standalone`.
+The build-only command produces the deployable `.next/standalone` directory.
 
 The post-build deploy prep now makes sure this folder includes:
 
@@ -363,13 +353,7 @@ publishing an app whose authenticated pages return chunk `404` errors.
 
 It also removes copied env files from the standalone output, so `.env` and `.env.example` are not shipped as deployment artifacts.
 
-The `package.json` copied into `.next/standalone` is adjusted for Hostinger's runtime root:
-
-```json
-"start": "node server.js"
-```
-
-If Hostinger runs `yarn start` from the standalone folder, this avoids a startup crash from looking for `.next/standalone/server.js` inside an already-standalone deployment directory.
+From the standalone directory, `yarn start` uses the packaged start script to prepare storage and static assets, then launch `server.js`.
 
 The generated `server.js` also includes a small runtime Node version check. If Hostinger is using an older runtime, the app logs:
 
@@ -389,26 +373,9 @@ the login page again.
 
 At application startup, `scripts/prepare-storage.mjs` verifies that persistent storage is writable and creates its required folders before `server.js` starts. `scripts/prepare-static-assets.mjs` also retains the current and two previous hashed Next.js static bundles under `STORAGE_ROOT/.next-static-builds`. This keeps tabs opened before a deployment functional after the release changes. If storage or static assets cannot be prepared, startup fails clearly rather than serving a partial deployment.
 
-If you deploy from the standalone output folder, the normal Hostinger deployment path is:
+Run the preflight and `yarn prisma migrate deploy` from the reviewed source checkout with dependencies installed and Prisma Client generated. Use an authorized operator environment that can reach the intended database and read the persistent storage. Confirm the database target with `yarn db:target`, then follow the [verify, migrate, verify sequence](docs/hostinger-pdf-archive.md#migrate-and-release) during maintenance. Reserve `yarn prisma migrate dev` for development.
 
-```bash
-yarn run build
-```
-
-because the build script already runs Prisma generate and Prisma migrate deploy before preparing `.next/standalone`.
-
-If you ever need to run Prisma manually from the deployed standalone app directory, run the commands from inside the folder that contains `server.js` and `package.json`.
-
-Example production flow inside the deployed folder:
-
-```bash
-yarn install
-yarn prisma generate
-yarn prisma migrate deploy
-yarn start
-```
-
-`yarn prisma migrate deploy` needs the deployed `prisma/schema.prisma` and `prisma/migrations`, so those are copied into `.next/standalone/prisma` during `yarn build`.
+Use the MySQL host listed for that database from the operator environment. A hostname such as `127.0.0.1` refers to the machine running the command, so confirm it is the intended database host before continuing.
 
 ### Production MySQL Notes
 
@@ -429,7 +396,7 @@ Before the first deployment containing persistent storage support:
 3. If the current release still contains `public/uploads` or `public/generated-pdfs`, copy those folders into `STORAGE_ROOT` before removing the old release. The startup script also performs this copy automatically when the legacy folders are visible to the new process.
 4. Back up `STORAGE_ROOT` together with MySQL after confirming logos, chops, and existing PDFs load.
 
-Files already deleted by an earlier deployment cannot be reconstructed from their database URL. Restore them from a Hostinger backup or re-upload the company logo/chop and regenerate affected PDFs.
+Recover missing issued PDFs from a backup of the original files before the archive cutover. Re-upload missing company logos or chops as needed. A newly generated PDF creates a new version and cannot replace the original issued bytes.
 
 ### GitHub Safety
 
