@@ -1,4 +1,5 @@
 import { DocumentStatus } from "@prisma/client";
+import { documentAmounts } from "@/lib/document-calculations";
 
 type InvoiceAmountInput = {
   total: unknown;
@@ -11,26 +12,42 @@ type InvoiceAmountInput = {
   } | null;
 };
 
-export function amountNumber(value: unknown) {
-  const amount = Number(value ?? 0);
-  return Number.isFinite(amount) ? amount : 0;
+function invoiceAmounts(invoice: InvoiceAmountInput) {
+  const payment = invoice.receipt
+    ? invoice.receipt.status === DocumentStatus.PAID ? invoice.receipt.amount : null
+    : invoice.paidAmount;
+  return documentAmounts(invoice.total, invoice.refundableDeposit, payment);
 }
 
 export function invoiceGrandTotal(invoice: InvoiceAmountInput) {
-  return amountNumber(invoice.total) + amountNumber(invoice.refundableDeposit);
+  return invoiceAmounts(invoice).total;
 }
 
 export function invoiceRecordedPaid(invoice: InvoiceAmountInput) {
-  const receiptPaid = invoice.receipt?.status === DocumentStatus.PAID ? amountNumber(invoice.receipt.amount) : 0;
-  const recordedPaid = Math.max(amountNumber(invoice.paidAmount), receiptPaid);
-
-  if (invoice.status === DocumentStatus.PAID) {
-    return Math.max(recordedPaid, invoiceGrandTotal(invoice));
-  }
-
-  return recordedPaid;
+  return invoiceAmounts(invoice).paid;
 }
 
 export function invoiceOutstandingBalance(invoice: InvoiceAmountInput) {
-  return Math.max(invoiceGrandTotal(invoice) - invoiceRecordedPaid(invoice), 0);
+  return invoiceAmounts(invoice).balance;
+}
+
+export function invoiceSettlementStatus(status: DocumentStatus, invoice: InvoiceAmountInput) {
+  if (status === DocumentStatus.DRAFT || status === DocumentStatus.CANCELLED) return status;
+  const { paid, balance } = invoiceAmounts(invoice);
+  if (paid > 0 && balance === 0) return DocumentStatus.PAID;
+  return status === DocumentStatus.PAID ? DocumentStatus.CONFIRMED : status;
+}
+
+export function invoiceDisplayStatus(invoice: InvoiceAmountInput & { status: DocumentStatus }) {
+  const status = invoiceSettlementStatus(invoice.status, invoice);
+  if (status !== DocumentStatus.DRAFT && status !== DocumentStatus.CANCELLED &&
+      status !== DocumentStatus.PAID && invoiceRecordedPaid(invoice) > 0) {
+    return "PARTIALLY_PAID";
+  }
+  return status;
+}
+
+export function canGenerateInvoiceReceipt(invoice: InvoiceAmountInput & { status: DocumentStatus }) {
+  return invoice.status !== DocumentStatus.DRAFT && invoice.status !== DocumentStatus.CANCELLED &&
+    invoiceRecordedPaid(invoice) > 0;
 }

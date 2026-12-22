@@ -13,6 +13,7 @@ node_modules/
 
 dist/
 coverage/
+.invoice-storage/
 tsconfig.tsbuildinfo
 *.log
 

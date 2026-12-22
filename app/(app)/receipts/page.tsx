@@ -4,6 +4,7 @@ import { AdminPager } from "@/components/AdminPager";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { money, shortDate } from "@/lib/format";
+import { dateRange } from "@/lib/document-dates";
 import { requireCompanyUser } from "@/lib/auth";
 import { pageCount, pageNumber, pagination } from "@/lib/admin-utils";
 import { prisma } from "@/lib/prisma";
@@ -17,6 +18,7 @@ export default async function ReceiptsPage({
   const params = await searchParams;
   const q = params?.q?.trim();
   const page = pageNumber(params.page);
+  const range = dateRange(params.from, params.to);
   const status = Object.values(DocumentStatus).includes(params?.status as DocumentStatus)
     ? (params.status as DocumentStatus)
     : undefined;
@@ -24,14 +26,7 @@ export default async function ReceiptsPage({
     companyId: user.companyId,
     ...(params?.customerId ? { customerId: params.customerId } : {}),
     ...(status ? { status } : {}),
-    ...(params?.from || params?.to
-      ? {
-          receiptDate: {
-            ...(params.from ? { gte: new Date(`${params.from}T00:00:00`) } : {}),
-            ...(params.to ? { lte: new Date(`${params.to}T23:59:59`) } : {})
-          }
-        }
-      : {}),
+    ...(range ? { receiptDate: range } : {}),
     ...(q
       ? {
           OR: [
@@ -96,7 +91,7 @@ export default async function ReceiptsPage({
         </button>
       </form>
 
-      <div className="overflow-hidden rounded-lg border border-line bg-white">
+      <div className="overflow-x-auto rounded-lg border border-line bg-white" role="region" aria-label="Receipts" tabIndex={0}>
         <table className="w-full min-w-[920px] border-collapse">
           <thead className="table-head">
             <tr>
@@ -112,7 +107,11 @@ export default async function ReceiptsPage({
           <tbody>
             {receipts.map((receipt) => (
               <tr key={receipt.id}>
-                <td className="table-cell font-semibold">{receipt.receiptNumber}</td>
+                <td className="table-cell font-semibold">
+                  <Link className="text-brand underline-offset-2 hover:underline" href={`/receipts/${receipt.id}`} prefetch={false}>
+                    {receipt.receiptNumber}
+                  </Link>
+                </td>
                 <td className="table-cell">{receipt.invoice.invoiceNumber}</td>
                 <td className="table-cell">{receipt.customer.name}</td>
                 <td className="table-cell">{shortDate(receipt.receiptDate)}</td>

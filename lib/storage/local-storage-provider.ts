@@ -5,9 +5,11 @@ import fsSync from "fs";
 import path from "path";
 import { Readable } from "stream";
 import { resolveStorageRoot } from "./storage-root";
+import { normalizeStorageKey, resolveLocalStoragePath, resolvePrivatePdfRoot } from "./local-path";
 import type { SaveFileInput, StorageProvider, StorageUsage } from "./types";
 
 const STORAGE_ROOT = resolveStorageRoot();
+const PRIVATE_PDF_ROOT = resolvePrivatePdfRoot(STORAGE_ROOT);
 const PUBLIC_URL_PREFIX = "/";
 const USAGE_CACHE_TTL_MS = 60_000;
 const usageCache = new Map<string, { expiresAt: number; usage: StorageUsage }>();
@@ -21,19 +23,9 @@ function logStorageWarning(message: string, details: Record<string, unknown>) {
   );
 }
 
-function normalizeKey(keyOrUrl?: string | null) {
-  if (!keyOrUrl) return null;
-  const withoutQuery = keyOrUrl.split("?")[0] || "";
-  return withoutQuery
-    .replace(/^https?:\/\/[^/]+/i, "")
-    .replace(/^\/+/, "")
-    .replace(/\.\.+/g, "")
-    .replace(/\\/g, "/");
-}
-
-async function writeReadable(readable: Readable, absolutePath: string) {
+async function writeReadable(readable: Readable, absolutePath: string, flags: string) {
   await new Promise<void>((resolve, reject) => {
-    const output = fsSync.createWriteStream(absolutePath);
+    const output = fsSync.createWriteStream(absolutePath, { flags });
     readable.on("error", reject);
     output.on("error", reject);
     output.on("finish", resolve);
@@ -68,25 +60,20 @@ async function folderSize(folder: string): Promise<StorageUsage> {
 
 export class LocalStorageProvider implements StorageProvider {
   private absolutePathFor(keyOrUrl?: string | null) {
-    const key = normalizeKey(keyOrUrl);
-    if (!key) return null;
-
-    const absolutePath = path.join(STORAGE_ROOT, key);
-    const relative = path.relative(STORAGE_ROOT, absolutePath);
-    if (relative.startsWith("..") || path.isAbsolute(relative)) return null;
-
-    return absolutePath;
+    return resolveLocalStoragePath(STORAGE_ROOT, keyOrUrl);
   }
 
   private async removeEmptyAncestors(startDir: string) {
     const stopDirs = new Set([
       STORAGE_ROOT,
+      PRIVATE_PDF_ROOT,
       path.join(STORAGE_ROOT, "uploads"),
-      path.join(STORAGE_ROOT, "generated-pdfs")
+      path.join(STORAGE_ROOT, "generated-pdfs"),
+      path.join(PRIVATE_PDF_ROOT, "private-pdfs")
     ]);
     let current = startDir;
 
-    while (current.startsWith(STORAGE_ROOT) && !stopDirs.has(current)) {
+    while (!stopDirs.has(current)) {
       try {
         await fs.rmdir(current);
       } catch {
@@ -110,20 +97,21 @@ export class LocalStorageProvider implements StorageProvider {
     if (!absolutePath) throw new Error("Invalid storage key.");
 
     await fs.mkdir(path.dirname(absolutePath), { recursive: true });
+    const flags = input.createOnly ? "wx" : "w";
 
     if (input.data instanceof Readable) {
-      await writeReadable(input.data, absolutePath);
+      await writeReadable(input.data, absolutePath, flags);
     } else {
-      await fs.writeFile(absolutePath, input.data);
+      await fs.writeFile(absolutePath, input.data, { flag: flags });
     }
 
     const stat = await fs.stat(absolutePath);
-    const key = normalizeKey(input.key) || input.key;
+    const key = normalizeStorageKey(input.key) || input.key;
     usageCache.clear();
 
     return {
       key,
-      url: this.getFileUrl(key) || `/${key}`,
+      url: input.visibility === "private" ? key : `/${key}`,
       size: stat.size
     };
   }
@@ -141,7 +129,7 @@ export class LocalStorageProvider implements StorageProvider {
       try {
         await fs.access(absolutePath);
         logStorageWarning("Storage file deletion failed.", {
-          key: normalizeKey(keyOrUrl),
+          key: normalizeStorageKey(keyOrUrl),
           fileName: path.basename(absolutePath)
         });
       } catch {
@@ -160,15 +148,15 @@ export class LocalStorageProvider implements StorageProvider {
       await this.removeEmptyAncestors(path.dirname(absolutePath));
     } catch {
       logStorageWarning("Storage folder deletion failed.", {
-        key: normalizeKey(prefix),
+        key: normalizeStorageKey(prefix),
         folderName: path.basename(absolutePath)
       });
     }
   }
 
   getFileUrl(keyOrUrl?: string | null) {
-    const key = normalizeKey(keyOrUrl);
-    return key ? `${PUBLIC_URL_PREFIX}${key}` : null;
+    const key = normalizeStorageKey(keyOrUrl);
+    return key && !key.startsWith("private-pdfs/") ? `${PUBLIC_URL_PREFIX}${key}` : null;
   }
 
   async getStorageUsage(prefix = "uploads") {

@@ -5,6 +5,7 @@ import {
   paginateDocumentItems
 } from "@/lib/document-pagination";
 import { CLASSIC_LAYOUT, PDF_TO_PREVIEW, previewPx } from "@/lib/document-layout";
+import { documentAmounts } from "@/lib/document-calculations";
 import { hasDocumentText, joinDocumentText, sanitizeDocumentText, sanitizePhoneDisplay } from "@/lib/document-text";
 
 type ClassicPreviewCompany = {
@@ -116,15 +117,13 @@ export function ClassicDocumentPreview({
   const title = documentTitle(kind);
   const printableItems = items.filter((item) => hasDocumentText(item.description) || numeric(item.lineTotal || item.unitPrice) > 0);
   const deposit = numeric(refundableDeposit);
-  const paid = numeric(paidAmount);
-  const displayTotal = kind === "invoice" || kind === "receipt" ? numeric(total) + deposit : numeric(total);
-  const balanceDue = kind === "invoice" || kind === "receipt" ? Math.max(displayTotal - paid, 0) : 0;
+  const { total: displayTotal, paid, balance: balanceDue } = documentAmounts(total, kind === "quotation" ? null : refundableDeposit, paidAmount);
   const totalRows: Array<[string, string | number | null | undefined]> = [["TOTAL", displayTotal]];
   if (kind === "receipt") {
-    totalRows.push(["PAID", paid > 0 ? paidAmount : displayTotal]);
+    totalRows.push(["PAID", paid]);
     if (balanceDue > 0) totalRows.push(["BALANCE", balanceDue]);
   } else if (kind === "invoice" && paid > 0) {
-    totalRows.push(["PAID", paidAmount]);
+    totalRows.push(["PAID", paid]);
     if (balanceDue > 0) totalRows.push(["BALANCE", balanceDue]);
   }
   const totalsBoxHeight =
@@ -241,9 +240,9 @@ export function ClassicDocumentPreview({
           <p className="mt-3">{plainDocumentNumber(documentNumber)}</p>
           <p className="mt-5 font-bold">ISSUE DATE:</p>
           <p className="mt-3">{placeholder(displayDate(issueDate), "Issue date", previewMode)}</p>
-          {kind === "invoice" && dueDate ? (
+          {kind !== "receipt" && dueDate ? (
             <>
-              <p className="mt-5 font-bold">DUE DATE:</p>
+              <p className="mt-5 font-bold">{kind === "quotation" ? "VALID UNTIL:" : "DUE DATE:"}</p>
               <p className="mt-3">{displayDate(dueDate)}</p>
             </>
           ) : null}

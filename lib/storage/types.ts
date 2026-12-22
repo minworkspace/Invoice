@@ -7,6 +7,7 @@ export type SaveFileInput = {
   data: Buffer | Uint8Array | Readable;
   contentType?: string;
   visibility?: StorageVisibility;
+  createOnly?: boolean;
 };
 
 export type StoredFile = {

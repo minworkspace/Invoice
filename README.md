@@ -16,7 +16,7 @@ Custom multi-company invoice, quotation, and receipt generator built with Next.j
 - Invoice to receipt generation with duplicate receipt prevention.
 - Editable invoices and quotations after creation.
 - PDF metadata: `pdfUrl`, `pdfGeneratedAt`, and `pdfNeedsRegeneration`.
-- PDF generation stored once under `public/uploads/company-{companyId}`.
+- PDFs stored privately and served through authenticated document routes.
 - Lightweight storage abstraction in `lib/storage` with a local provider for uploads and generated PDFs.
 - WhatsApp send modal with editable number, prefilled message, `wa.me` link, and send log.
 - Search/filter pages for invoices, quotations, receipts, and customers.
@@ -159,7 +159,7 @@ Password: password123
 ```bash
 yarn install
 yarn dev
-yarn build
+yarn build:artifact
 yarn start
 yarn db:health
 yarn prisma generate
@@ -198,16 +198,26 @@ SEED_DEMO_DATA=true yarn seed
 PDFs are generated with `pdfkit` in Node.js and saved to:
 
 ```text
-public/uploads/company-{companyId}/{invoices|quotations|receipts}
+STORAGE_ROOT/private-pdfs/company-{companyId}/issued/{invoice|quotation|receipt}/{documentId}
 ```
 
-Viewing a document does not regenerate the PDF. When invoice or quotation content changes and a PDF already exists, the document is marked with `pdfNeedsRegeneration = true`, and the UI shows a regeneration state.
+The live preview uses the editable document. **Issue PDF** saves an immutable copy. **Issue new PDF version** creates a new file with a separate version number. Edits leave every issued file intact. Use **Issued versions** on the document detail page to open or download an exact version, including after cancellation.
 
 The PDF renderer is centralized in `lib/pdf.ts` so invoice, quotation, and receipt templates can diverge later without changing the data model.
 
-Template keys are stored on each document (`templateKey`) and company defaults live in Company Settings. Live previews stay as HTML; PDFs are generated only when the user clicks generate/regenerate.
+Template keys are stored on each document (`templateKey`) and company defaults live in Company Settings. Each issued PDF captures the values, template and images used at issuance. Historical links include `?version=N`. The unversioned route serves the latest eligible issue for compatibility.
 
-Regenerating a PDF replaces the current deterministic file and deletes any older stored PDF URL for that document, so stale PDFs do not pile up.
+The version migration registers previously stored PDFs as version 1 at their existing paths and keeps their stored generation dates. It cannot recover files already missing or overwritten by an older release. Hard deletion is blocked for documents with an issued PDF, invoices with an issued linked receipt, and companies with issued PDFs. Cancel a document or disable a company to retain its records.
+
+Follow the [Hostinger PDF archive cutover runbook](docs/hostinger-pdf-archive.md) for the legacy-file preflight, migration, release checks and rollback. Use `yarn build:artifact` to prepare the standalone build separately from the production migration.
+
+## Document amounts and dates
+
+Record the amount actually received on a sent or confirmed invoice before generating a receipt. A partial receipt leaves the unpaid balance outstanding. Invoices with a linked receipt take their recorded payment from that receipt. Paid status follows the amount received, including the refundable deposit in the amount due.
+
+Line quantities and prices are rounded to two decimal places before multiplication. Each line is rounded to cents before summing, including in the live preview. Existing totals are kept until a document is edited.
+
+Document date inputs, displays and filters follow the server's local calendar. Keep the application server timezone consistent between releases because existing records store date-times.
 
 ## Local Storage
 
@@ -220,7 +230,7 @@ getFileUrl()
 getStorageUsage()
 ```
 
-The current provider is `LocalStorageProvider`. In local development it stores files under `public/uploads`. In production it stores files under the absolute `STORAGE_ROOT` directory, outside the deployed release, so replacing the Node.js application does not delete logos, chops, or generated PDFs. Existing `/uploads/...` URLs are served by lightweight Node routes and do not change when the physical storage root changes. App PDF downloads use a tenant-checked API route, but public upload URLs are still intended for MVP sharing links. Before scaling or handling highly sensitive PDFs, migrate the provider to signed private URLs with S3 or Cloudflare R2.
+The current provider is `LocalStorageProvider`. With the development defaults, logos/chops live under `public/uploads` and new PDFs under `.invoice-storage/private-pdfs`. In production the absolute `STORAGE_ROOT` directory stays outside the release. Company logo and chop URLs remain public. PDF preview and downloads resolve through the tenant-checked API and send `Cache-Control: private, no-store`.
 
 Company assets are stored as file paths/URLs only. MySQL does not store base64 images or PDF blobs. Logo/chop uploads are limited to 2MB and validated by MIME type plus basic file signatures. PNG and JPEG are supported so the same asset can be embedded reliably in generated PDFs.
 
@@ -228,8 +238,8 @@ Company assets are stored as file paths/URLs only. MySQL does not store base64 i
 
 - Use Node.js 20 LTS or newer if your Hostinger plan offers it. The app declares `node >=20.11.0` in `package.json`.
 - `.nvmrc` and `.node-version` are included with `20.11.0` so hosts that read version files pick a compatible runtime.
-- Confirm that your exact Hostinger product has Node.js app support. Hostinger's public support docs route Node.js apps to VPS/CloudPanel-style hosting when standard Web/Cloud hosting does not provide root access.
-- This app uses `output: "standalone"` in `next.config.ts`. From the source repo root, `yarn start` runs `node .next/standalone/server.js`. Inside the generated `.next/standalone` deploy folder, the post-build script rewrites the copied start script to `node server.js`, because that folder already contains `server.js` at its root.
+- Confirm that your Hostinger plan supports Node.js apps. Match the build environment to the selected runtime.
+- This app uses `output: "standalone"` in `next.config.ts`. Run `yarn start` from the source root or the generated standalone directory. Each start script prepares storage and static assets before launching the server from its layout.
 - It avoids Vercel-only storage and serverless-only assumptions.
 - Set the Hostinger Node.js app startup command to `yarn start`.
 - Set `NEXT_PUBLIC_APP_URL` to your production URL so WhatsApp messages include correct links.
@@ -304,30 +314,22 @@ openssl rand -base64 32
 
 ### Production Deployment Flow
 
-After uploading the repository to Hostinger and configuring environment variables:
+Build from the reviewed source revision on a Linux environment that matches the target runtime. Set `YARN_NODE_LINKER=node-modules` for the dependency install so the deploy preparation can copy the Prisma packages.
 
 ```bash
 corepack enable
+export YARN_NODE_LINKER=node-modules
 yarn install --immutable
-yarn run build
-yarn start
+yarn build:artifact
 ```
 
-Hostinger only needs `yarn run build` as the build command. The build script now runs these steps in order:
+Set the managed build command explicitly to `yarn build:artifact` when building from source. The default `yarn build` runs `prisma migrate deploy`, so keep it out of production build and redeploy settings. Use [the cutover runbook](docs/hostinger-pdf-archive.md) to back up and verify the legacy PDFs, apply the migration in a separate operator step, and verify the archive. Start the prepared release with `yarn start` after those checks pass.
 
-- `node scripts/print-database-target.mjs`
-- `prisma generate`
-- `prisma migrate deploy`
-- `next build`
-- `node scripts/prepare-standalone-deploy.mjs`
-
-The database target check prints whether `DATABASE_URL` exists, where it was read from, plus the parsed host, port, database name, and username. It never prints the password. If `prisma migrate deploy` fails, the build fails immediately, which keeps deployment errors explicit instead of shipping a half-ready app. Do not use `yarn prisma migrate dev` in production.
-
-If the build log says the database host is `localhost` or `127.0.0.1`, confirm that Hostinger lists `localhost` as the MySQL host for that exact database. Some Hostinger environments use `localhost`; others provide a separate MySQL hostname. The production `DATABASE_URL` should always use the host shown in Hostinger for the selected database.
+Prepare the [manual fallback](docs/hostinger-pdf-archive.md#manual-app-fallback-after-the-archive-migration) before scheduling the cutover.
 
 ### Standalone Output Contents
 
-After `yarn build`, the deployable Hostinger folder is `.next/standalone`.
+The build-only command produces the deployable `.next/standalone` directory.
 
 The post-build deploy prep now makes sure this folder includes:
 
@@ -351,13 +353,7 @@ publishing an app whose authenticated pages return chunk `404` errors.
 
 It also removes copied env files from the standalone output, so `.env` and `.env.example` are not shipped as deployment artifacts.
 
-The `package.json` copied into `.next/standalone` is adjusted for Hostinger's runtime root:
-
-```json
-"start": "node server.js"
-```
-
-If Hostinger runs `yarn start` from the standalone folder, this avoids a startup crash from looking for `.next/standalone/server.js` inside an already-standalone deployment directory.
+From the standalone directory, `yarn start` uses the packaged start script to prepare storage and static assets, then launch `server.js`.
 
 The generated `server.js` also includes a small runtime Node version check. If Hostinger is using an older runtime, the app logs:
 
@@ -377,26 +373,9 @@ the login page again.
 
 At application startup, `scripts/prepare-storage.mjs` verifies that persistent storage is writable and creates its required folders before `server.js` starts. `scripts/prepare-static-assets.mjs` also retains the current and two previous hashed Next.js static bundles under `STORAGE_ROOT/.next-static-builds`. This keeps tabs opened before a deployment functional after the release changes. If storage or static assets cannot be prepared, startup fails clearly rather than serving a partial deployment.
 
-If you deploy from the standalone output folder, the normal Hostinger deployment path is:
+Run the preflight and `yarn prisma migrate deploy` from the reviewed source checkout with dependencies installed and Prisma Client generated. Use an authorized operator environment that can reach the intended database and read the persistent storage. Confirm the database target with `yarn db:target`, then follow the [verify, migrate, verify sequence](docs/hostinger-pdf-archive.md#migrate-and-release) during maintenance. Reserve `yarn prisma migrate dev` for development.
 
-```bash
-yarn run build
-```
-
-because the build script already runs Prisma generate and Prisma migrate deploy before preparing `.next/standalone`.
-
-If you ever need to run Prisma manually from the deployed standalone app directory, run the commands from inside the folder that contains `server.js` and `package.json`.
-
-Example production flow inside the deployed folder:
-
-```bash
-yarn install
-yarn prisma generate
-yarn prisma migrate deploy
-yarn start
-```
-
-`yarn prisma migrate deploy` needs the deployed `prisma/schema.prisma` and `prisma/migrations`, so those are copied into `.next/standalone/prisma` during `yarn build`.
+Use the MySQL host listed for that database from the operator environment. A hostname such as `127.0.0.1` refers to the machine running the command, so confirm it is the intended database host before continuing.
 
 ### Production MySQL Notes
 
@@ -417,7 +396,7 @@ Before the first deployment containing persistent storage support:
 3. If the current release still contains `public/uploads` or `public/generated-pdfs`, copy those folders into `STORAGE_ROOT` before removing the old release. The startup script also performs this copy automatically when the legacy folders are visible to the new process.
 4. Back up `STORAGE_ROOT` together with MySQL after confirming logos, chops, and existing PDFs load.
 
-Files already deleted by an earlier deployment cannot be reconstructed from their database URL. Restore them from a Hostinger backup or re-upload the company logo/chop and regenerate affected PDFs.
+Recover missing issued PDFs from a backup of the original files before the archive cutover. Re-upload missing company logos or chops as needed. A newly generated PDF creates a new version and cannot replace the original issued bytes.
 
 ### GitHub Safety
 

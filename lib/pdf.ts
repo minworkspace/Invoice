@@ -8,7 +8,8 @@ import { getDocumentTemplate } from "@/components/document-templates/template-re
 import { companyAssetPublicUrlToAbsolutePath } from "@/lib/logo";
 import { prisma } from "@/lib/prisma";
 import { money, moneyPlain as formatMoneyPlain, shortDate } from "@/lib/format";
-import { deleteFile, saveFile } from "@/lib/storage";
+import { invoiceGrandTotal, invoiceOutstandingBalance, invoiceRecordedPaid } from "@/lib/invoice-amounts";
+import { issueDocumentPdf } from "@/lib/issued-document-pdfs";
 import { joinDocumentText, sanitizeDocumentText, sanitizeNullableDocumentText, sanitizeNullablePhoneDisplay } from "@/lib/document-text";
 import { A4, CLASSIC_LAYOUT, CLEAN_LAYOUT } from "@/lib/document-layout";
 
@@ -209,10 +210,6 @@ function pdfKitFontDataSourceDirs() {
     path.join(process.cwd(), "..", "node_modules", "pdfkit", "js", "data"),
     resolvedEntryPath ? path.join(path.dirname(resolvedEntryPath), "data") : ""
   ].filter(Boolean));
-}
-
-function documentPdfKey(companyId: string, documentType: "invoice" | "quotation" | "receipt", documentId: string) {
-  return `uploads/company-${companyId}/${documentType}s/${documentType}-${documentId}.pdf`;
 }
 
 function addSectionTitle(doc: PDFKit.PDFDocument, title: string) {
@@ -850,8 +847,8 @@ function writeCleanDocumentPdf(
     width: CLEAN_DATE.valueWidth,
     align: "right"
   });
-  if (options.kind === "invoice" && options.dueDate) {
-    doc.fillColor("#6D6D6D").text("Due:", CLEAN_DATE.labelX, 164, {
+  if (options.kind !== "receipt" && options.dueDate) {
+    doc.fillColor("#6D6D6D").text(options.kind === "quotation" ? "Valid until:" : "Due:", CLEAN_DATE.labelX, 164, {
       width: CLEAN_DATE.labelWidth,
       align: "right"
     });
@@ -1093,13 +1090,9 @@ function writeCleanPageHeader(
   }
 ) {
   const title = options.kind === "quotation" ? "QUOTATION" : options.kind === "receipt" ? "RECEIPT" : "INVOICE";
-  const total = cleanNumber(options.total);
-  const deposit = cleanNumber(options.refundableDeposit);
-  const displayTotal = options.kind === "invoice" || options.kind === "receipt" ? total + deposit : total;
-  const paidAmount = cleanNumber(options.paidAmount);
-  const balanceDue = options.kind === "invoice" || options.kind === "receipt" ? Math.max(displayTotal - paidAmount, 0) : displayTotal;
+  const balanceDue = options.kind === "quotation" ? options.total : invoiceOutstandingBalance(options);
   const summaryLabel = options.kind === "receipt" ? "Amount Paid:" : options.kind === "invoice" ? "Balance Due:" : "Total:";
-  const summaryAmount = options.kind === "receipt" ? paidAmount || displayTotal : balanceDue;
+  const summaryAmount = options.kind === "receipt" ? invoiceRecordedPaid(options) : balanceDue;
 
   writeCleanCompanyBlock(doc, options.company, 42, 42);
   doc.fillColor("#333333").font("Helvetica").fontSize(34).text(title, CLEAN_TITLE.x, 42, {
@@ -1135,8 +1128,8 @@ function writeCleanPageHeader(
     width: CLEAN_DATE.valueWidth,
     align: "right"
   });
-  if (options.kind === "invoice" && options.dueDate) {
-    doc.fillColor("#6D6D6D").text("Due:", CLEAN_DATE.labelX, 164, {
+  if (options.kind !== "receipt" && options.dueDate) {
+    doc.fillColor("#6D6D6D").text(options.kind === "quotation" ? "Valid until:" : "Due:", CLEAN_DATE.labelX, 164, {
       width: CLEAN_DATE.labelWidth,
       align: "right"
     });
@@ -1232,8 +1225,8 @@ function writeClassicPageHeader(
   doc.font("Helvetica").fontSize(9).text(sanitizeDocumentText(options.documentNumber).replace(/^\D+/, ""), metaX, 187, { width: 120 });
   doc.font("Helvetica-Bold").fontSize(10).text("ISSUE DATE:", metaX, 207, { width: 120 });
   doc.font("Helvetica").fontSize(9).text(shortDate(options.issueDate).toUpperCase(), metaX, 225, { width: 120 });
-  if (options.kind === "invoice" && options.dueDate) {
-    doc.font("Helvetica-Bold").fontSize(10).text("DUE DATE:", metaX, 245, { width: 120 });
+  if (options.kind !== "receipt" && options.dueDate) {
+    doc.font("Helvetica-Bold").fontSize(10).text(options.kind === "quotation" ? "VALID UNTIL:" : "DUE DATE:", metaX, 245, { width: 120 });
     doc.font("Helvetica").fontSize(9).text(shortDate(options.dueDate).toUpperCase(), metaX, 263, { width: 120 });
   }
 }
@@ -1278,18 +1271,13 @@ function writeClassicPdfRow(
 }
 
 function classicTotalRows(options: PdfDocumentOptions) {
-  const total = cleanNumber(options.total);
-  const displayTotal = options.kind === "invoice" || options.kind === "receipt" ? total + cleanNumber(options.refundableDeposit) : total;
-  const paidAmount = cleanNumber(options.paidAmount);
+  const displayTotal = options.kind === "quotation" ? options.total : invoiceGrandTotal(options);
+  const paidAmount = invoiceRecordedPaid(options);
   const rows: Array<[string, unknown]> = [["TOTAL", displayTotal]];
 
-  if (options.kind === "receipt") {
-    rows.push(["PAID", paidAmount > 0 ? options.paidAmount : displayTotal]);
-    const balanceDue = Math.max(displayTotal - (paidAmount || displayTotal), 0);
-    if (balanceDue > 0) rows.push(["BALANCE", balanceDue]);
-  } else if (options.kind === "invoice" && paidAmount > 0) {
-    rows.push(["PAID", options.paidAmount]);
-    const balanceDue = Math.max(displayTotal - paidAmount, 0);
+  if (options.kind === "receipt" || (options.kind === "invoice" && paidAmount > 0)) {
+    rows.push(["PAID", paidAmount]);
+    const balanceDue = invoiceOutstandingBalance(options);
     if (balanceDue > 0) rows.push(["BALANCE", balanceDue]);
   }
 
@@ -1371,16 +1359,13 @@ function writePaginatedCleanDocumentPdf(
     y += 28;
   }
 
-  const total = cleanNumber(options.total);
-  const displayTotal = options.kind === "invoice" || options.kind === "receipt" ? total + cleanNumber(options.refundableDeposit) : total;
-  const paidAmount = cleanNumber(options.paidAmount);
+  const displayTotal = options.kind === "quotation" ? options.total : invoiceGrandTotal(options);
+  const paidAmount = invoiceRecordedPaid(options);
   const rows: Array<[string, unknown, boolean?]> = [["Total:", displayTotal, false]];
-  if ((options.kind === "invoice" || options.kind === "receipt") && paidAmount > 0) {
-    const balanceDue = Math.max(displayTotal - paidAmount, 0);
-    rows.push(["Paid:", options.paidAmount, false]);
+  if (options.kind === "receipt" || (options.kind === "invoice" && paidAmount > 0)) {
+    const balanceDue = invoiceOutstandingBalance(options);
+    rows.push(["Paid:", paidAmount, false]);
     if (balanceDue > 0) rows.push(["Balance Due:", balanceDue, true]);
-  } else if (options.kind === "receipt") {
-    rows.push(["Paid:", displayTotal, false]);
   }
 
   rows.forEach(([label, value, emphasized], index) => {
@@ -1561,33 +1546,6 @@ async function finishPdf(doc: PDFKit.PDFDocument, details: PdfLogContext) {
   });
 }
 
-async function saveGeneratedPdf({
-  companyId,
-  documentType,
-  documentId,
-  previousUrl,
-  data
-}: {
-  companyId: string;
-  documentType: "invoice" | "quotation" | "receipt";
-  documentId: string;
-  previousUrl?: string | null;
-  data: Buffer;
-}) {
-  const stored = await saveFile({
-    key: documentPdfKey(companyId, documentType, documentId),
-    data,
-    contentType: "application/pdf",
-    visibility: "public"
-  });
-
-  if (previousUrl && previousUrl !== stored.url) {
-    await deleteFile(previousUrl);
-  }
-
-  return stored.url;
-}
-
 function pdfDocumentContext(
   documentType: DocumentType,
   document: {
@@ -1646,6 +1604,7 @@ async function generateInvoicePdf(companyId: string, documentId: string) {
       company: { include: { settings: true } },
       customer: true,
       quotation: true,
+      receipt: { select: { amount: true, status: true } },
       items: { orderBy: { sortOrder: "asc" } }
     }
   });
@@ -1669,7 +1628,7 @@ async function generateInvoicePdf(companyId: string, documentId: string) {
     dueDate: invoice.dueDate,
     items: invoice.items,
     total: invoice.total,
-    paidAmount: invoice.paidAmount,
+    paidAmount: invoiceRecordedPaid(invoice),
     refundableDeposit: invoice.refundableDeposit,
     paymentInfo: invoice.paymentInfo,
     importantNotes: invoice.importantNotes,
@@ -1686,29 +1645,7 @@ async function generateInvoicePdf(companyId: string, documentId: string) {
   });
 
   const pdfBuffer = await finishPdf(doc, { ...context, resolvedTemplateKey: template.key });
-  const storageKey = documentPdfKey(companyId, "invoice", invoice.id);
-  const pdfUrl = await withAsyncPdfStage("save-pdf", { ...context, storageKey, bytes: pdfBuffer.length }, () =>
-    saveGeneratedPdf({
-      companyId,
-      documentType: "invoice",
-      documentId: invoice.id,
-      previousUrl: invoice.pdfUrl,
-      data: pdfBuffer
-    })
-  );
-
-  await withAsyncPdfStage("update-document-record", context, () =>
-    prisma.invoice.update({
-      where: { id: invoice.id },
-      data: {
-        pdfUrl,
-        pdfGeneratedAt: new Date(),
-        pdfNeedsRegeneration: false
-      }
-    })
-  );
-
-  return pdfUrl;
+  return issueDocumentPdf(DocumentType.INVOICE, invoice, invoice.invoiceNumber, pdfBuffer);
 }
 
 async function generateQuotationPdf(companyId: string, documentId: string) {
@@ -1737,6 +1674,7 @@ async function generateQuotationPdf(companyId: string, documentId: string) {
     customer: quotation.customer,
     documentNumber: quotation.quotationNumber,
     issueDate: quotation.issueDate,
+    dueDate: quotation.validUntil,
     items: quotation.items,
     total: quotation.total,
     paymentInfo: quotation.paymentInfo,
@@ -1754,28 +1692,7 @@ async function generateQuotationPdf(companyId: string, documentId: string) {
   });
 
   const pdfBuffer = await finishPdf(doc, { ...context, resolvedTemplateKey: template.key });
-  const storageKey = documentPdfKey(companyId, "quotation", quotation.id);
-  const pdfUrl = await withAsyncPdfStage("save-pdf", { ...context, storageKey, bytes: pdfBuffer.length }, () =>
-    saveGeneratedPdf({
-      companyId,
-      documentType: "quotation",
-      documentId: quotation.id,
-      previousUrl: quotation.pdfUrl,
-      data: pdfBuffer
-    })
-  );
-  await withAsyncPdfStage("update-document-record", context, () =>
-    prisma.quotation.update({
-      where: { id: quotation.id },
-      data: {
-        pdfUrl,
-        pdfGeneratedAt: new Date(),
-        pdfNeedsRegeneration: false
-      }
-    })
-  );
-
-  return pdfUrl;
+  return issueDocumentPdf(DocumentType.QUOTATION, quotation, quotation.quotationNumber, pdfBuffer);
 }
 
 async function generateReceiptPdf(companyId: string, documentId: string) {
@@ -1792,6 +1709,9 @@ async function generateReceiptPdf(companyId: string, documentId: string) {
     }
   });
   if (!receipt) throw new Error("Receipt not found.");
+  if (receipt.status !== "PAID" || !receipt.amount.gt(0)) {
+    throw new Error("A receipt PDF requires a recorded payment.");
+  }
 
   const context = pdfDocumentContext(DocumentType.RECEIPT, {
     ...receipt,
@@ -1833,28 +1753,7 @@ async function generateReceiptPdf(companyId: string, documentId: string) {
   });
 
   const pdfBuffer = await finishPdf(doc, { ...context, resolvedTemplateKey: template.key });
-  const storageKey = documentPdfKey(companyId, "receipt", receipt.id);
-  const pdfUrl = await withAsyncPdfStage("save-pdf", { ...context, storageKey, bytes: pdfBuffer.length }, () =>
-    saveGeneratedPdf({
-      companyId,
-      documentType: "receipt",
-      documentId: receipt.id,
-      previousUrl: receipt.pdfUrl,
-      data: pdfBuffer
-    })
-  );
-  await withAsyncPdfStage("update-document-record", context, () =>
-    prisma.receipt.update({
-      where: { id: receipt.id },
-      data: {
-        pdfUrl,
-        pdfGeneratedAt: new Date(),
-        pdfNeedsRegeneration: false
-      }
-    })
-  );
-
-  return pdfUrl;
+  return issueDocumentPdf(DocumentType.RECEIPT, receipt, receipt.receiptNumber, pdfBuffer);
 }
 
 export async function generateDocumentPdf(target: PdfTarget) {

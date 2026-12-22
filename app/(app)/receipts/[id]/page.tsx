@@ -9,6 +9,8 @@ import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { money, shortDate } from "@/lib/format";
 import { requireCompanyUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { documentPdfHref } from "@/lib/document-pdf-links";
+import { IssuedPdfHistory } from "@/components/IssuedPdfHistory";
 
 export default async function ReceiptDetailPage({
   params,
@@ -40,6 +42,7 @@ export default async function ReceiptDetailPage({
   });
 
   if (!receipt) notFound();
+  const hasPayment = receipt.status === "PAID" && receipt.amount.gt(0);
 
   return (
     <>
@@ -48,41 +51,44 @@ export default async function ReceiptDetailPage({
         eyebrow="Receipt"
         actions={
           <>
-            <Link className="btn btn-secondary" href={`/receipts/${receipt.id}/preview`}>
+            {hasPayment ? <Link className="btn btn-secondary" href={`/receipts/${receipt.id}/preview`}>
               Preview
-            </Link>
+            </Link> : null}
             <Link className="btn btn-secondary" href={`/receipts/${receipt.id}/edit`}>
               Edit
             </Link>
-            <form action="/api/documents/generate-pdf" method="post">
+            {hasPayment ? <form action="/api/documents/generate-pdf" method="post">
               <input type="hidden" name="documentType" value={DocumentType.RECEIPT} />
               <input type="hidden" name="documentId" value={receipt.id} />
               <button className="btn btn-secondary" type="submit">
-                {receipt.pdfUrl ? "Regenerate PDF" : "Generate PDF"}
+                {receipt.pdfVersion > 0 ? "Issue new PDF version" : "Issue PDF"}
               </button>
-            </form>
-            {receipt.pdfUrl ? (
-              <a className={`btn ${query.pdf === "generated" ? "btn-primary" : "btn-secondary"}`} href={`/api/documents/${DocumentType.RECEIPT}/${receipt.id}/pdf`} download>
+            </form> : null}
+            {hasPayment && receipt.pdfVersion > 0 && !receipt.pdfNeedsRegeneration ? (
+              <a className={`btn ${query.pdf === "generated" ? "btn-primary" : "btn-secondary"}`} href={documentPdfHref(DocumentType.RECEIPT, receipt.id, receipt.pdfVersion)} download>
                 Download PDF
               </a>
             ) : null}
-            <WhatsAppButton
+            {hasPayment ? <WhatsAppButton
               documentType="RECEIPT"
               documentId={receipt.id}
               documentNumber={receipt.receiptNumber}
               amount={money(receipt.amount)}
               defaultPhone={receipt.customer.whatsapp}
-            />
+            /> : null}
             <Link className="btn btn-primary" href={`/invoices/${receipt.invoice.id}`}>
               View invoice
             </Link>
-            <DeleteDocumentButton
+            {receipt.pdfVersion > 0 ? (
+              <a className="btn btn-secondary" href="#issued-pdfs">Issued versions</a>
+            ) : null}
+            {!receipt.pdfUrl ? <DeleteDocumentButton
               action={`/api/receipts/${receipt.id}/delete`}
               buttonClassName="btn btn-secondary"
               description="This receipt will be permanently deleted. If it is the latest draft receipt, its number will be reused for the next new receipt."
               returnTo="/receipts"
               title="Delete receipt?"
-            />
+            /> : null}
           </>
         }
       />
@@ -96,7 +102,7 @@ export default async function ReceiptDetailPage({
 
       {query.pdf === "generated" ? (
         <div className="mb-4 rounded-md border border-[#4C9A68]/25 bg-[#E9F7EE] px-3 py-2 text-sm text-[#2F7047]">
-          PDF generated successfully. Use Download PDF to save a copy.
+          PDF version {receipt.pdfVersion} issued and saved in version history.
         </div>
       ) : null}
 
@@ -105,10 +111,17 @@ export default async function ReceiptDetailPage({
           PDF generation failed. Please check company settings and uploaded logo/chop files, then try again.
         </div>
       ) : null}
+      {query.error === "pdf-conflict" || query.error === "issued-document" ? (
+        <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {query.error === "pdf-conflict"
+            ? "This document changed while the PDF was being issued. Reload and try again."
+            : "This record has an issued PDF or a linked issued receipt and cannot be deleted."}
+        </p>
+      ) : null}
 
       {receipt.pdfNeedsRegeneration ? (
         <div className="mb-4 rounded-md border border-[#CFAE43]/30 bg-[#FFF8DF] px-3 py-2 text-sm text-[#765B00]">
-          PDF is outdated.
+          The document has changed since its last issued PDF. Earlier versions are available in version history.
         </div>
       ) : null}
 
@@ -124,7 +137,7 @@ export default async function ReceiptDetailPage({
           </div>
 
           <div className="mt-8 rounded-md border border-line bg-paper p-5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Amount received</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">{hasPayment ? "Amount received" : "Receipt amount (not posted)"}</p>
             <p className="mt-2 text-4xl font-bold">{money(receipt.amount)}</p>
             <p className="mt-2 text-sm text-muted">For invoice {receipt.invoice.invoiceNumber}</p>
           </div>
@@ -148,9 +161,12 @@ export default async function ReceiptDetailPage({
           <DetailRow label="Invoice" value={receipt.invoice.invoiceNumber} />
           <DetailRow label="Payment method" value={receipt.paymentMethod || "-"} />
           <DetailRow label="Amount" value={money(receipt.amount)} strong />
-          <DetailRow label="PDF generated" value={shortDate(receipt.pdfGeneratedAt)} />
+          <DetailRow label="Last issued" value={shortDate(receipt.pdfGeneratedAt)} />
         </aside>
       </section>
+      {receipt.pdfVersion > 0 ? (
+        <IssuedPdfHistory companyId={user.companyId} documentType={DocumentType.RECEIPT} documentId={receipt.id} />
+      ) : null}
     </>
   );
 }

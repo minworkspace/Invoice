@@ -3,55 +3,60 @@ import { DocumentForm } from "@/components/DocumentForm";
 import { normalizeDocumentTemplateKey } from "@/components/document-templates/template-registry";
 import { PageHeader } from "@/components/PageHeader";
 import { requireCompanyUser } from "@/lib/auth";
-import { formDate, formStatus, formString, nullableDate, nullableString, parseLineItems } from "@/lib/forms";
+import { FormInputError, formDate, formStatus, formString, nullableDate, nullableString, parseLineItems } from "@/lib/forms";
 import { dateInput } from "@/lib/format";
 import { getSuggestedDocumentNumber, reserveDocumentNumberTx } from "@/lib/numbering";
 import { versionedLogoUrl } from "@/lib/logo-shared";
 import { prisma } from "@/lib/prisma";
 import { ensureCompanySettings } from "@/lib/company-settings";
 import { authorizeCompanyMutation } from "@/lib/mutation-auth";
-import { mutationSuccess } from "@/lib/mutation-result";
+import { mutationError, mutationSuccess } from "@/lib/mutation-result";
 
 async function createQuotationAction(formData: FormData) {
   "use server";
   const authorization = await authorizeCompanyMutation();
   if (authorization.result) return authorization.result;
   const user = authorization.user;
-  const { items, subtotal, total } = parseLineItems(formData);
+  try {
+    const { items, subtotal, total } = parseLineItems(formData);
 
-  const quotation = await prisma.$transaction(async (tx) => {
-    const customerId = formString(formData, "customerId");
-    const customer = await tx.customer.findFirst({ where: { id: customerId, companyId: user.companyId } });
-    if (!customer) throw new Error("Customer not found.");
+    const quotation = await prisma.$transaction(async (tx) => {
+      const customerId = formString(formData, "customerId");
+      const customer = await tx.customer.findFirst({ where: { id: customerId, companyId: user.companyId } });
+      if (!customer) throw new Error("Customer not found.");
 
-    const providedNumber = formString(formData, "documentNumber");
-    const quotationNumber = providedNumber || (await reserveDocumentNumberTx(tx, user.companyId, DocumentType.QUOTATION));
+      const providedNumber = formString(formData, "documentNumber");
+      const quotationNumber = providedNumber || (await reserveDocumentNumberTx(tx, user.companyId, DocumentType.QUOTATION));
 
-    return tx.quotation.create({
-      data: {
-        companyId: user.companyId,
-        customerId,
-        quotationNumber,
-        status: formStatus(formData),
-        issueDate: formDate(formData, "issueDate"),
-        validUntil: nullableDate(formData, "validUntil"),
-        subtotal,
-        total,
-        importantNotes: nullableString(formData, "importantNotes"),
-        paymentInfo: nullableString(formData, "paymentInfo"),
-        remarks: nullableString(formData, "remarks"),
-        templateKey: normalizeDocumentTemplateKey(formData.get("templateKey")),
-        items: {
-          create: items.map((item) => ({
-            companyId: user.companyId,
-            ...item
-          }))
+      return tx.quotation.create({
+        data: {
+          companyId: user.companyId,
+          customerId,
+          quotationNumber,
+          status: formStatus(formData),
+          issueDate: formDate(formData, "issueDate"),
+          validUntil: nullableDate(formData, "validUntil"),
+          subtotal,
+          total,
+          importantNotes: nullableString(formData, "importantNotes"),
+          paymentInfo: nullableString(formData, "paymentInfo"),
+          remarks: nullableString(formData, "remarks"),
+          templateKey: normalizeDocumentTemplateKey(formData.get("templateKey")),
+          items: {
+            create: items.map((item) => ({
+              companyId: user.companyId,
+              ...item
+            }))
+          }
         }
-      }
+      });
     });
-  });
 
-  return mutationSuccess(`/quotations/${quotation.id}/edit?created=1&preview=final`);
+    return mutationSuccess(`/quotations/${quotation.id}/edit?created=1&preview=final`);
+  } catch (error) {
+    if (error instanceof FormInputError) return mutationError(error.message);
+    throw error;
+  }
 }
 
 export default async function NewQuotationPage() {

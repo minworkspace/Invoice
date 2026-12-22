@@ -9,8 +9,10 @@ import { StatusPill } from "@/components/StatusPill";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { money, shortDate } from "@/lib/format";
 import { requireCompanyUser } from "@/lib/auth";
-import { invoiceGrandTotal, invoiceOutstandingBalance, invoiceRecordedPaid } from "@/lib/invoice-amounts";
+import { canGenerateInvoiceReceipt, invoiceDisplayStatus, invoiceGrandTotal, invoiceOutstandingBalance, invoiceRecordedPaid } from "@/lib/invoice-amounts";
 import { prisma } from "@/lib/prisma";
+import { documentPdfHref } from "@/lib/document-pdf-links";
+import { IssuedPdfHistory } from "@/components/IssuedPdfHistory";
 
 export default async function InvoiceDetailPage({
   params,
@@ -37,6 +39,7 @@ export default async function InvoiceDetailPage({
   const grandTotal = invoiceGrandTotal(invoice);
   const recordedPaid = invoiceRecordedPaid(invoice);
   const outstandingBalance = invoiceOutstandingBalance(invoice);
+  const receiptEligible = canGenerateInvoiceReceipt(invoice);
 
   return (
     <>
@@ -53,11 +56,11 @@ export default async function InvoiceDetailPage({
             </Link>
             <form action={`/api/invoices/${invoice.id}/generate-pdf`} method="post">
               <button className="btn btn-secondary" type="submit">
-                {invoice.pdfUrl ? "Regenerate PDF" : "Generate PDF"}
+                {invoice.pdfVersion > 0 ? "Issue new PDF version" : "Issue PDF"}
               </button>
             </form>
-            {invoice.pdfUrl ? (
-              <a className={`btn ${query.pdf === "generated" ? "btn-primary" : "btn-secondary"}`} href={`/api/documents/${DocumentType.INVOICE}/${invoice.id}/pdf`} download>
+            {invoice.pdfVersion > 0 && !invoice.pdfNeedsRegeneration ? (
+              <a className={`btn ${query.pdf === "generated" ? "btn-primary" : "btn-secondary"}`} href={documentPdfHref(DocumentType.INVOICE, invoice.id, invoice.pdfVersion)} download>
                 Download PDF
               </a>
             ) : null}
@@ -72,20 +75,23 @@ export default async function InvoiceDetailPage({
               <Link className="btn btn-primary" href={`/receipts/${invoice.receipt.id}`}>
                 View receipt
               </Link>
-            ) : (
+            ) : receiptEligible ? (
               <PostRedirectButton
                 action={`/api/invoices/${invoice.id}/generate-receipt`}
                 className="btn btn-primary"
                 idleLabel="Generate receipt"
               />
-            )}
-            <DeleteDocumentButton
+            ) : null}
+            {invoice.pdfVersion > 0 ? (
+              <a className="btn btn-secondary" href="#issued-pdfs">Issued versions</a>
+            ) : null}
+            {!invoice.pdfUrl && !invoice.receipt?.pdfUrl ? <DeleteDocumentButton
               action={`/api/invoices/${invoice.id}/delete`}
               buttonClassName="btn btn-secondary"
               description="This invoice will be permanently deleted. If it already has a receipt, the linked receipt will be deleted too. If it is the latest draft invoice, its number will be reused for the next new invoice."
               returnTo="/invoices"
               title="Delete invoice?"
-            />
+            /> : null}
           </>
         }
       />
@@ -99,7 +105,7 @@ export default async function InvoiceDetailPage({
 
       {query.pdf === "generated" ? (
         <div className="mb-4 rounded-md border border-[#4C9A68]/25 bg-[#E9F7EE] px-3 py-2 text-sm text-[#2F7047]">
-          PDF generated successfully. Use Download PDF to save a copy.
+          PDF version {invoice.pdfVersion} issued and saved in version history.
         </div>
       ) : null}
 
@@ -108,25 +114,42 @@ export default async function InvoiceDetailPage({
           PDF generation failed. Please check company settings and uploaded logo/chop files, then try again.
         </div>
       ) : null}
-
-      {invoice.pdfNeedsRegeneration ? (
-        <div className="mb-4 rounded-md border border-[#CFAE43]/30 bg-[#FFF8DF] px-3 py-2 text-sm text-[#765B00]">
-          PDF is outdated.
+      {query.error === "pdf-conflict" || query.error === "issued-document" ? (
+        <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {query.error === "pdf-conflict"
+            ? "This document changed while the PDF was being issued. Reload and try again."
+            : "This record has an issued PDF or a linked issued receipt and cannot be deleted."}
+        </p>
+      ) : null}
+      {query.error === "payment-required" || query.error === "receipt-retry" ? (
+        <div role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {query.error === "payment-required"
+            ? "Record the amount received on a sent or confirmed invoice before generating a receipt."
+            : "The invoice changed while generating the receipt. Review the payment and try again."}
         </div>
       ) : null}
 
-      <section className="grid gap-6 lg:grid-cols-[1fr_320px]">
-        <div className="panel">
+      {invoice.pdfNeedsRegeneration ? (
+        <div className="mb-4 rounded-md border border-[#CFAE43]/30 bg-[#FFF8DF] px-3 py-2 text-sm text-[#765B00]">
+          The document has changed since its last issued PDF. Earlier versions are available in version history.
+        </div>
+      ) : null}
+      {!invoice.receipt && !receiptEligible && invoice.status !== "CANCELLED" ? (
+        <p className="mb-4 text-sm text-muted">Before generating a receipt, record the amount received on a sent or confirmed invoice.</p>
+      ) : null}
+
+      <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="panel min-w-0">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">To</p>
               <h3 className="mt-1 text-xl font-bold">{invoice.customer.name}</h3>
               <p className="mt-1 whitespace-pre-line text-sm text-muted">{invoice.customer.address || "-"}</p>
             </div>
-            <StatusPill status={invoice.status} />
+            <StatusPill status={invoiceDisplayStatus(invoice)} />
           </div>
 
-          <div className="mt-6 overflow-hidden rounded-md border border-line">
+          <div className="mt-6 overflow-x-auto rounded-md border border-line" role="region" aria-label="Invoice line items" tabIndex={0}>
             <table className="w-full min-w-[640px] border-collapse">
               <thead className="table-head">
                 <tr>
@@ -165,9 +188,12 @@ export default async function InvoiceDetailPage({
           <DetailRow label="Total" value={money(grandTotal)} strong />
           <DetailRow label="Paid amount" value={money(recordedPaid)} />
           <DetailRow label="Outstanding" value={money(outstandingBalance)} />
-          <DetailRow label="PDF generated" value={shortDate(invoice.pdfGeneratedAt)} />
+          <DetailRow label="Last issued" value={shortDate(invoice.pdfGeneratedAt)} />
         </aside>
       </section>
+      {invoice.pdfVersion > 0 ? (
+        <IssuedPdfHistory companyId={user.companyId} documentType={DocumentType.INVOICE} documentId={invoice.id} />
+      ) : null}
     </>
   );
 }

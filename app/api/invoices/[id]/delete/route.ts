@@ -7,7 +7,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const returnTo = safeReturnPath(new URL(request.url).searchParams.get("returnTo"), "/invoices");
 
-  await deleteInvoiceDocument(user.companyId, id);
+  const result = await deleteInvoiceDocument(user.companyId, id);
+  if (result === "issued") return localRedirect(`/invoices/${id}?error=issued-document`);
 
   return localRedirect(returnTo);
 }
