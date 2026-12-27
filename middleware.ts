@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isPublicCompanyImage } from "@/lib/storage/public-assets";
+import { isPublicCompanyImagePath } from "@/lib/storage/public-assets";
 
 export function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   if (
     /^\/(?:generated-pdfs|private-pdfs)(?:\/|$)/.test(pathname) ||
-    (pathname.startsWith("/uploads/") && !isPublicCompanyImage(pathname.slice(1)))
+    (pathname.startsWith("/uploads/") && !isPublicCompanyImagePath(pathname))
   ) {
     return new NextResponse(null, { status: 404, headers: { "Cache-Control": "private, no-store" } });
   }
