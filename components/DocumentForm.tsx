@@ -452,7 +452,7 @@ export function DocumentForm({
         </div>
 
         {showPreview ? (
-          <aside className="order-2 min-w-0 xl:sticky xl:top-24 xl:h-[calc(100vh-7rem)]">
+          <aside className="order-2 min-w-0 xl:sticky xl:top-36 xl:h-[calc(100dvh-10rem)]">
             <DocumentLivePreview
               company={company}
               customer={selectedCustomer}
