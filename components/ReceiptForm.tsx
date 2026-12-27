@@ -9,13 +9,14 @@ import {
 import { ClassicDocumentPreview } from "@/components/document-templates/ClassicDocumentPreview";
 import { CleanDocumentPreview } from "@/components/document-templates/CleanDocumentPreview";
 import { FinalPdfPreviewFrame } from "@/components/FinalPdfPreviewFrame";
+import { fromMinor, toMinor, zeroMinor } from "@/lib/document-calculations";
 import { MutationForm, MutationSubmitButton, type MutationAction } from "@/components/MutationForm";
 
 type ReceiptFormProps = {
   action: MutationAction;
   documentId?: string;
   initialPreviewMode?: "live" | "final";
-  pdfUrl?: string | null;
+  pdfVersion?: number;
   pdfNeedsRegeneration?: boolean;
   company: {
     name: string;
@@ -61,7 +62,7 @@ export function ReceiptForm({
   action,
   documentId,
   initialPreviewMode = "live",
-  pdfUrl,
+  pdfVersion,
   pdfNeedsRegeneration,
   company,
   customer,
@@ -83,6 +84,7 @@ export function ReceiptForm({
     getDocumentTemplate(initial.templateKey).key as DocumentTemplateKey
   );
   const template = getDocumentTemplate(templateKey);
+  const received = status === "PAID" ? toMinor(amount) ?? zeroMinor : zeroMinor;
 
   const items = useMemo(
     () => invoice.items.map((item) => ({ ...item, lineTotalNumber: Number(item.lineTotal || 0) })),
@@ -95,7 +97,7 @@ export function ReceiptForm({
 
   return (
     <MutationForm action={action} className="space-y-4">
-      <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white/95 px-4 py-3 shadow-soft backdrop-blur">
+      <div className="-mx-1 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white/95 px-4 py-3 shadow-soft backdrop-blur lg:sticky lg:top-16 lg:z-20">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-muted">Receipt editor</p>
           <p className="text-sm text-muted">Edit receipt details and review the live preview beside it.</p>
@@ -110,8 +112,8 @@ export function ReceiptForm({
         </div>
       </div>
 
-      <div className={`grid gap-5 ${showPreview ? "lg:grid-cols-[minmax(0,1fr)_minmax(420px,560px)]" : "grid-cols-1"}`}>
-        <div className="order-1 space-y-5">
+      <div className={`grid grid-cols-1 gap-5 ${showPreview ? "xl:grid-cols-[minmax(0,1fr)_minmax(360px,560px)]" : ""}`}>
+        <div className="order-1 min-w-0 space-y-5">
           <section className="panel">
             <h3 className="text-lg font-bold">Receipt details</h3>
             <p className="mt-1 text-sm text-muted">Receipt number, payment date, amount, and notes.</p>
@@ -270,7 +272,7 @@ export function ReceiptForm({
         </div>
 
         {showPreview ? (
-          <aside className="order-2 lg:sticky lg:top-24 lg:h-[calc(100vh-7rem)]">
+          <aside className="order-2 min-w-0 xl:sticky xl:top-36 xl:h-[calc(100dvh-10rem)]">
             <div className="h-full overflow-hidden rounded-lg border border-line bg-white shadow-soft">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-paper px-4 py-3">
                 <div>
@@ -298,13 +300,15 @@ export function ReceiptForm({
                 </div>
               </div>
               <div className="h-[calc(100%-70px)] overflow-auto bg-[#F7F8F5] p-4">
-                {previewMode === "final" ? (
+                {previewMode === "final" && received <= zeroMinor ? (
+                  <p className="p-5 text-sm text-muted">A receipt PDF is available once the payment is posted.</p>
+                ) : previewMode === "final" ? (
                   <FinalPdfPreviewFrame
                     documentId={documentId}
                     documentType="RECEIPT"
                     hasUnsavedChanges={isDirty}
                     pdfNeedsRegeneration={pdfNeedsRegeneration}
-                    pdfUrl={pdfUrl}
+                    pdfVersion={pdfVersion}
                   />
                 ) : template.key === "clean" ? (
                   <CleanDocumentPreview
@@ -320,7 +324,7 @@ export function ReceiptForm({
                       showQuantity: false
                     }))}
                     kind="receipt"
-                    paidAmount={amount}
+                    paidAmount={fromMinor(received)}
                     paymentInfo={paymentInfo}
                     previewMode
                     refundableDeposit={invoice.refundableDeposit}
@@ -341,7 +345,7 @@ export function ReceiptForm({
                       showQuantity: false
                     }))}
                     kind="receipt"
-                    paidAmount={amount}
+                    paidAmount={fromMinor(received)}
                     paymentInfo={paymentInfo}
                     previewMode
                     refundableDeposit={invoice.refundableDeposit}

@@ -1,3 +1,4 @@
+import { ScrollableTable } from "@/components/ScrollableTable";
 import Link from "next/link";
 import { Prisma } from "@prisma/client";
 import { AdminPager } from "@/components/AdminPager";
@@ -56,13 +57,13 @@ export default async function AdminActivityPage({
       </header>
 
       <form className="panel flex flex-wrap gap-3">
-        <input className="field min-w-72 flex-1" name="q" placeholder="Search phone, message, user, company" defaultValue={q || ""} />
+        <input className="field min-w-0 flex-1 basis-64" name="q" placeholder="Search phone, message, user, company" defaultValue={q || ""} />
         <button className="btn btn-secondary" type="submit">
           Search
         </button>
       </form>
 
-      <div className="overflow-hidden rounded-lg border border-line bg-white">
+      <ScrollableTable label="Activity log" className="rounded-lg border border-line bg-white">
         <table className="w-full min-w-[1100px] border-collapse">
           <thead className="table-head">
             <tr>
@@ -97,7 +98,7 @@ export default async function AdminActivityPage({
           </tbody>
         </table>
         {!logs.length ? <p className="p-5 text-sm text-muted">No activity logs found.</p> : null}
-      </div>
+      </ScrollableTable>
 
       <AdminPager basePath="/admin/activity" page={page} pages={pages} params={{ q }} />
     </div>

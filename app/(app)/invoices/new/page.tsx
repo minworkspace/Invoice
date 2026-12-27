@@ -6,13 +6,15 @@ import { requireCompanyUser } from "@/lib/auth";
 import { dateInput } from "@/lib/format";
 import {
   formDate,
-  formMoney,
+  FormInputError,
+  formInvoiceAmounts,
   formStatus,
   formString,
   nullableDate,
   nullableString,
   parseLineItems
 } from "@/lib/forms";
+import { invoiceSettlementStatus } from "@/lib/invoice-amounts";
 import { getSuggestedDocumentNumber, reserveDocumentNumberTx } from "@/lib/numbering";
 import { versionedLogoUrl } from "@/lib/logo-shared";
 import { prisma } from "@/lib/prisma";
@@ -34,10 +36,17 @@ async function createInvoiceAction(formData: FormData) {
   const authorization = await authorizeCompanyMutation();
   if (authorization.result) return authorization.result;
   const user = authorization.user;
-  const { items, subtotal, total } = parseLineItems(formData);
   let createdInvoiceId = "";
 
   try {
+    const { items, subtotal, total } = parseLineItems(formData);
+    const amounts = formInvoiceAmounts(formData, total);
+    const status = formStatus(formData);
+    if ((status === "DRAFT" || status === "CANCELLED") && Number(amounts.paidAmount) > 0) {
+      return mutationError("Choose Sent or Confirmed before recording a payment.");
+    }
+    const issueDate = formDate(formData, "issueDate");
+    const dueDate = nullableDate(formData, "dueDate");
     const invoice = await prisma.$transaction(async (tx) => {
       const customerId = formString(formData, "customerId");
       const customer = await tx.customer.findFirst({ where: { id: customerId, companyId: user.companyId } });
@@ -59,13 +68,12 @@ async function createInvoiceAction(formData: FormData) {
           companyId: user.companyId,
           customerId,
           invoiceNumber,
-          status: formStatus(formData),
-          issueDate: formDate(formData, "issueDate"),
-          dueDate: nullableDate(formData, "dueDate"),
+          status: invoiceSettlementStatus(status, { total, ...amounts }),
+          issueDate,
+          dueDate,
           subtotal,
           total,
-          paidAmount: formMoney(formData, "paidAmount"),
-          refundableDeposit: formMoney(formData, "refundableDeposit"),
+          ...amounts,
           importantNotes: nullableString(formData, "importantNotes"),
           paymentInfo: nullableString(formData, "paymentInfo"),
           remarks: nullableString(formData, "remarks"),
@@ -82,6 +90,7 @@ async function createInvoiceAction(formData: FormData) {
 
     createdInvoiceId = invoice.id;
   } catch (error) {
+    if (error instanceof FormInputError) return mutationError(error.message);
     if (error instanceof Error && error.message === "DUPLICATE_INVOICE_NUMBER") {
       return mutationError("That invoice number already exists.", "/invoices/new?error=duplicate-number");
     }

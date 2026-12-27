@@ -4,6 +4,8 @@ import { FinalPdfPreviewFrame } from "@/components/FinalPdfPreviewFrame";
 import { PageHeader } from "@/components/PageHeader";
 import { requireCompanyUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { documentPdfHref } from "@/lib/document-pdf-links";
+import { IssuedPdfHistory } from "@/components/IssuedPdfHistory";
 
 export default async function InvoicePreviewPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireCompanyUser();
@@ -14,7 +16,7 @@ export default async function InvoicePreviewPage({ params }: { params: Promise<{
       id: true,
       invoiceNumber: true,
       pdfNeedsRegeneration: true,
-      pdfUrl: true
+      pdfVersion: true
     }
   });
 
@@ -30,8 +32,8 @@ export default async function InvoicePreviewPage({ params }: { params: Promise<{
             <Link className="btn btn-secondary" href={`/invoices/${invoice.id}`}>
               Back to invoice
             </Link>
-            {invoice.pdfUrl && !invoice.pdfNeedsRegeneration ? (
-              <a className="btn btn-primary" href={`/api/documents/invoice/${invoice.id}/pdf`} download>
+            {invoice.pdfVersion > 0 && !invoice.pdfNeedsRegeneration ? (
+              <a className="btn btn-primary" href={documentPdfHref("INVOICE", invoice.id, invoice.pdfVersion)} download>
                 Download PDF
               </a>
             ) : null}
@@ -44,9 +46,12 @@ export default async function InvoicePreviewPage({ params }: { params: Promise<{
           documentId={invoice.id}
           documentType="INVOICE"
           pdfNeedsRegeneration={invoice.pdfNeedsRegeneration}
-          pdfUrl={invoice.pdfUrl}
+          pdfVersion={invoice.pdfVersion}
         />
       </section>
+      {invoice.pdfVersion > 0 ? (
+        <IssuedPdfHistory companyId={user.companyId} documentType="INVOICE" documentId={invoice.id} />
+      ) : null}
     </>
   );
 }

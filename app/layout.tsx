@@ -114,7 +114,6 @@ const staleBundleRecoveryScript = `
         url.searchParams.delete("_bundle");
         window.history.replaceState(window.history.state, "", url.toString());
       }
-      document.documentElement.style.visibility = "visible";
       clearRecovery();
       sessionStorage.removeItem(storageKey);
     } catch (_) {}

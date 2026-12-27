@@ -1,3 +1,4 @@
+import { ScrollableTable } from "@/components/ScrollableTable";
 import Link from "next/link";
 import { Prisma } from "@prisma/client";
 import { AdminPager } from "@/components/AdminPager";
@@ -76,6 +77,11 @@ export default async function AdminCompaniesPage({
           The System Administration company, or any company that owns a Super Admin account, cannot be deleted here.
         </div>
       ) : null}
+      {params.error === "issued-documents" ? (
+        <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          A company with issued PDFs cannot be deleted. Disable the company to retain its records.
+        </p>
+      ) : null}
       {params.error === "delete-company-confirmation" ? (
         <div className="rounded-md border border-[#B64545]/30 bg-[#FDECEC] px-3 py-2 text-sm text-[#9D3838]">
           Company delete was cancelled because the confirmation text did not match.
@@ -129,13 +135,13 @@ export default async function AdminCompaniesPage({
       </MutationForm>
 
       <form className="panel flex flex-wrap gap-3">
-        <input className="field min-w-72 flex-1" name="q" placeholder="Search company name or email" defaultValue={q || ""} />
+        <input className="field min-w-0 flex-1 basis-64" name="q" placeholder="Search company name or email" defaultValue={q || ""} />
         <button className="btn btn-secondary" type="submit">
           Search
         </button>
       </form>
 
-      <div className="overflow-hidden rounded-lg border border-line bg-white">
+      <ScrollableTable label="Companies" className="rounded-lg border border-line bg-white">
         <table className="w-full min-w-[1120px] border-collapse">
           <thead className="table-head">
             <tr>
@@ -205,7 +211,7 @@ export default async function AdminCompaniesPage({
           </tbody>
         </table>
         {!companies.length ? <p className="p-5 text-sm text-muted">No companies found.</p> : null}
-      </div>
+      </ScrollableTable>
 
       <AdminPager basePath="/admin/companies" page={page} pages={pages} params={{ q }} />
     </div>

@@ -1,9 +1,11 @@
+import { ScrollableTable } from "@/components/ScrollableTable";
 import Link from "next/link";
 import { DocumentStatus } from "@prisma/client";
 import { AdminPager } from "@/components/AdminPager";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { money, shortDate } from "@/lib/format";
+import { dateRange } from "@/lib/document-dates";
 import { requireCompanyUser } from "@/lib/auth";
 import { pageCount, pageNumber, pagination } from "@/lib/admin-utils";
 import { prisma } from "@/lib/prisma";
@@ -17,6 +19,7 @@ export default async function ReceiptsPage({
   const params = await searchParams;
   const q = params?.q?.trim();
   const page = pageNumber(params.page);
+  const range = dateRange(params.from, params.to);
   const status = Object.values(DocumentStatus).includes(params?.status as DocumentStatus)
     ? (params.status as DocumentStatus)
     : undefined;
@@ -24,14 +27,7 @@ export default async function ReceiptsPage({
     companyId: user.companyId,
     ...(params?.customerId ? { customerId: params.customerId } : {}),
     ...(status ? { status } : {}),
-    ...(params?.from || params?.to
-      ? {
-          receiptDate: {
-            ...(params.from ? { gte: new Date(`${params.from}T00:00:00`) } : {}),
-            ...(params.to ? { lte: new Date(`${params.to}T23:59:59`) } : {})
-          }
-        }
-      : {}),
+    ...(range ? { receiptDate: range } : {}),
     ...(q
       ? {
           OR: [
@@ -71,7 +67,7 @@ export default async function ReceiptsPage({
     <>
       <PageHeader title="Receipts" eyebrow="Documents" />
 
-      <form className="panel mb-5 grid gap-3 md:grid-cols-2 lg:grid-cols-[1fr_180px_160px_150px_150px_auto]">
+      <form className="panel mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_180px_160px_150px_150px_auto]">
         <input className="field" name="q" placeholder="Search customer, receipt, invoice" defaultValue={q || ""} />
         <select className="field" name="customerId" defaultValue={params?.customerId || ""}>
           <option value="">All customers</option>
@@ -96,7 +92,7 @@ export default async function ReceiptsPage({
         </button>
       </form>
 
-      <div className="overflow-hidden rounded-lg border border-line bg-white">
+      <ScrollableTable label="Receipts" className="rounded-lg border border-line bg-white">
         <table className="w-full min-w-[920px] border-collapse">
           <thead className="table-head">
             <tr>
@@ -112,7 +108,11 @@ export default async function ReceiptsPage({
           <tbody>
             {receipts.map((receipt) => (
               <tr key={receipt.id}>
-                <td className="table-cell font-semibold">{receipt.receiptNumber}</td>
+                <td className="table-cell font-semibold">
+                  <Link className="text-brand underline-offset-2 hover:underline" href={`/receipts/${receipt.id}`} prefetch={false}>
+                    {receipt.receiptNumber}
+                  </Link>
+                </td>
                 <td className="table-cell">{receipt.invoice.invoiceNumber}</td>
                 <td className="table-cell">{receipt.customer.name}</td>
                 <td className="table-cell">{shortDate(receipt.receiptDate)}</td>
@@ -130,7 +130,7 @@ export default async function ReceiptsPage({
           </tbody>
         </table>
         {!receipts.length ? <p className="p-5 text-sm text-muted">No receipts found.</p> : null}
-      </div>
+      </ScrollableTable>
 
       <AdminPager
         basePath="/receipts"

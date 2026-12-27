@@ -1,9 +1,11 @@
+import { ScrollableTable } from "@/components/ScrollableTable";
 import Link from "next/link";
 import { DocumentStatus } from "@prisma/client";
 import { AdminPager } from "@/components/AdminPager";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { money, shortDate } from "@/lib/format";
+import { dateRange } from "@/lib/document-dates";
 import { requireCompanyUser } from "@/lib/auth";
 import { pageCount, pageNumber, pagination } from "@/lib/admin-utils";
 import { prisma } from "@/lib/prisma";
@@ -17,6 +19,7 @@ export default async function QuotationsPage({
   const params = await searchParams;
   const q = params?.q?.trim();
   const page = pageNumber(params.page);
+  const range = dateRange(params.from, params.to);
   const status = Object.values(DocumentStatus).includes(params?.status as DocumentStatus)
     ? (params.status as DocumentStatus)
     : undefined;
@@ -24,14 +27,7 @@ export default async function QuotationsPage({
     companyId: user.companyId,
     ...(params?.customerId ? { customerId: params.customerId } : {}),
     ...(status ? { status } : {}),
-    ...(params?.from || params?.to
-      ? {
-          issueDate: {
-            ...(params.from ? { gte: new Date(`${params.from}T00:00:00`) } : {}),
-            ...(params.to ? { lte: new Date(`${params.to}T23:59:59`) } : {})
-          }
-        }
-      : {}),
+    ...(range ? { issueDate: range } : {}),
     ...(q
       ? {
           OR: [
@@ -78,7 +74,7 @@ export default async function QuotationsPage({
         }
       />
 
-      <form className="panel mb-5 grid gap-3 md:grid-cols-2 lg:grid-cols-[1fr_180px_160px_150px_150px_auto]">
+      <form className="panel mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_180px_160px_150px_150px_auto]">
         <input className="field" name="q" placeholder="Search customer or number" defaultValue={q || ""} />
         <select className="field" name="customerId" defaultValue={params?.customerId || ""}>
           <option value="">All customers</option>
@@ -103,7 +99,7 @@ export default async function QuotationsPage({
         </button>
       </form>
 
-      <div className="overflow-hidden rounded-lg border border-line bg-white">
+      <ScrollableTable label="Quotations" className="rounded-lg border border-line bg-white">
         <table className="w-full min-w-[920px] border-collapse">
           <thead className="table-head">
             <tr>
@@ -119,7 +115,11 @@ export default async function QuotationsPage({
           <tbody>
             {quotations.map((quotation) => (
               <tr key={quotation.id}>
-                <td className="table-cell font-semibold">{quotation.quotationNumber}</td>
+                <td className="table-cell font-semibold">
+                  <Link className="text-brand underline-offset-2 hover:underline" href={`/quotations/${quotation.id}`} prefetch={false}>
+                    {quotation.quotationNumber}
+                  </Link>
+                </td>
                 <td className="table-cell">{quotation.customer.name}</td>
                 <td className="table-cell">{shortDate(quotation.issueDate)}</td>
                 <td className="table-cell">{money(quotation.total)}</td>
@@ -137,7 +137,7 @@ export default async function QuotationsPage({
           </tbody>
         </table>
         {!quotations.length ? <p className="p-5 text-sm text-muted">No quotations found.</p> : null}
-      </div>
+      </ScrollableTable>
 
       <AdminPager
         basePath="/quotations"

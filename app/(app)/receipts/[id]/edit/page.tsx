@@ -1,15 +1,17 @@
 import { notFound } from "next/navigation";
+import { Prisma } from "@prisma/client";
 import { ReceiptForm } from "@/components/ReceiptForm";
 import { normalizeDocumentTemplateKey } from "@/components/document-templates/template-registry";
 import { PageHeader } from "@/components/PageHeader";
 import { requireCompanyUser } from "@/lib/auth";
 import { dateInput, decimalInput } from "@/lib/format";
-import { formDate, formMoney, formStatus, formString, nullableString } from "@/lib/forms";
+import { FormInputError, formDate, formMoney, formStatus, formString, nullableString } from "@/lib/forms";
+import { invoiceSettlementStatus } from "@/lib/invoice-amounts";
 import { versionedLogoUrl } from "@/lib/logo-shared";
 import { prisma } from "@/lib/prisma";
 import { ensureCompanySettings } from "@/lib/company-settings";
 import { authorizeCompanyMutation } from "@/lib/mutation-auth";
-import { mutationSuccess } from "@/lib/mutation-result";
+import { mutationError, mutationSuccess } from "@/lib/mutation-result";
 
 async function updateReceiptAction(formData: FormData) {
   "use server";
@@ -18,62 +20,82 @@ async function updateReceiptAction(formData: FormData) {
   const user = authorization.user;
   const id = formString(formData, "id");
 
-  const existing = await prisma.receipt.findFirst({
-    where: { id, companyId: user.companyId },
-    select: {
-      id: true,
-      invoiceId: true,
-      pdfUrl: true,
-      invoice: { select: { status: true, pdfUrl: true } }
+  try {
+    const status = formStatus(formData);
+    const receiptDate = formDate(formData, "receiptDate");
+    const amount = formMoney(formData, "amount");
+    const paymentMethod = nullableString(formData, "paymentMethod");
+    if (status === "PAID" && Number(amount) <= 0) {
+      return mutationError("Enter the amount actually received before marking the receipt paid.");
     }
-  });
-  if (!existing) throw new Error("Receipt not found.");
 
-  const status = formStatus(formData);
-  const receiptDate = formDate(formData, "receiptDate");
-  const amount = formMoney(formData, "amount");
-  const paymentMethod = nullableString(formData, "paymentMethod");
-
-  await prisma.$transaction(async (tx) => {
-    await tx.receipt.update({
-      where: { id },
-      data: {
-        receiptNumber: formString(formData, "receiptNumber"),
-        status,
-        receiptDate,
-        amount,
-        paymentMethod,
-        importantNotes: formString(formData, "importantNotes"),
-        paymentInfo: formString(formData, "paymentInfo"),
-        notes: nullableString(formData, "notes"),
-        templateKey: normalizeDocumentTemplateKey(formData.get("templateKey")),
-        pdfNeedsRegeneration: Boolean(existing.pdfUrl)
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.receipt.findFirst({
+        where: { id, companyId: user.companyId },
+        select: {
+          invoiceId: true,
+          customerId: true,
+          pdfUrl: true,
+          invoice: { select: { status: true, pdfUrl: true, total: true, refundableDeposit: true } }
+        }
+      });
+      if (!existing) return mutationError("Receipt not found.");
+      if (status === "PAID" && (existing.invoice.status === "DRAFT" || existing.invoice.status === "CANCELLED")) {
+        return mutationError("The invoice must be Sent or Confirmed before marking this receipt paid.");
       }
-    });
+      await tx.receipt.update({
+        where: { id },
+        data: {
+          receiptNumber: formString(formData, "receiptNumber"),
+          status,
+          receiptDate,
+          amount,
+          paymentMethod,
+          importantNotes: formString(formData, "importantNotes"),
+          paymentInfo: formString(formData, "paymentInfo"),
+          notes: nullableString(formData, "notes"),
+          templateKey: normalizeDocumentTemplateKey(formData.get("templateKey")),
+          pdfNeedsRegeneration: Boolean(existing.pdfUrl)
+        }
+      });
 
-    await tx.payment.updateMany({
-      where: {
-        companyId: user.companyId,
-        OR: [{ receiptId: id }, { invoiceId: existing.invoiceId }]
-      },
-      data: {
-        amount,
-        paidAt: receiptDate,
-        method: paymentMethod
+      if (status === "PAID") {
+        const paymentData = { amount, paidAt: receiptDate, method: paymentMethod };
+        const { count } = await tx.payment.updateMany({
+          where: { companyId: user.companyId, receiptId: id },
+          data: paymentData
+        });
+        if (count === 0) {
+          await tx.payment.create({
+            data: {
+              ...paymentData,
+              companyId: user.companyId,
+              customerId: existing.customerId,
+              invoiceId: existing.invoiceId,
+              receiptId: id
+            }
+          });
+        }
       }
-    });
 
-    await tx.invoice.update({
-      where: { id: existing.invoiceId },
-      data: {
-        paidAmount: status === "PAID" ? amount : 0,
-        status: status === "PAID" ? "PAID" : existing.invoice.status === "PAID" ? "CONFIRMED" : existing.invoice.status,
-        pdfNeedsRegeneration: Boolean(existing.invoice.pdfUrl)
-      }
-    });
-  });
-
-  return mutationSuccess(`/receipts/${id}/edit?saved=1&preview=final`);
+      const paidAmount = status === "PAID" ? amount : "0.00";
+      await tx.invoice.update({
+        where: { id: existing.invoiceId },
+        data: {
+          paidAmount,
+          status: invoiceSettlementStatus(existing.invoice.status, { ...existing.invoice, paidAmount }),
+          pdfNeedsRegeneration: Boolean(existing.invoice.pdfUrl)
+        }
+      });
+      return mutationSuccess(`/receipts/${id}/edit?saved=1&preview=final`);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  } catch (error) {
+    if (error instanceof FormInputError) return mutationError(error.message);
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+      return mutationError("This receipt changed while you were editing. Reload it and try again.");
+    }
+    throw error;
+  }
 }
 
 export default async function EditReceiptPage({
@@ -121,7 +143,7 @@ export default async function EditReceiptPage({
         initialPreviewMode={query.preview === "final" ? "final" : "live"}
         documentId={receipt.id}
         pdfNeedsRegeneration={receipt.pdfNeedsRegeneration}
-        pdfUrl={receipt.pdfUrl}
+        pdfVersion={receipt.pdfVersion}
         company={{
           name: receipt.company.name,
           email: receipt.company.email,

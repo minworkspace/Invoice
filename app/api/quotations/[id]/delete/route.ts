@@ -7,7 +7,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const returnTo = safeReturnPath(new URL(request.url).searchParams.get("returnTo"), "/quotations");
 
-  await deleteQuotationDocument(user.companyId, id);
+  const result = await deleteQuotationDocument(user.companyId, id);
+  if (result === "issued") return localRedirect(`/quotations/${id}?error=issued-document`);
 
   return localRedirect(returnTo);
 }

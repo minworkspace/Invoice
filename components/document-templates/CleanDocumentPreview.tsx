@@ -5,6 +5,7 @@ import {
   paginateDocumentItems
 } from "@/lib/document-pagination";
 import { CLEAN_LAYOUT, PDF_TO_PREVIEW, previewPx } from "@/lib/document-layout";
+import { documentAmounts } from "@/lib/document-calculations";
 import { hasDocumentText, joinDocumentText, sanitizeDocumentText, sanitizePhoneDisplay } from "@/lib/document-text";
 
 type CleanPreviewCompany = {
@@ -136,10 +137,9 @@ export function CleanDocumentPreview({
 }: CleanDocumentPreviewProps) {
   const title = documentTitle(kind);
   const deposit = numeric(refundableDeposit);
-  const displayTotal = kind === "invoice" || kind === "receipt" ? numeric(total) + deposit : numeric(total);
-  const balanceDue = kind === "invoice" || kind === "receipt" ? Math.max(displayTotal - numeric(paidAmount), 0) : displayTotal;
+  const { total: displayTotal, paid, balance: balanceDue } = documentAmounts(total, kind === "quotation" ? null : refundableDeposit, paidAmount);
   const amountLabel = kind === "receipt" ? "Amount Paid:" : kind === "invoice" ? "Balance Due:" : "Total:";
-  const amountValue = kind === "receipt" ? numeric(paidAmount ?? displayTotal) : balanceDue;
+  const amountValue = kind === "receipt" ? paid : kind === "quotation" ? displayTotal : balanceDue;
   const muted = "text-[#6D6D6D]";
   const tableGridStyle = {
     gridTemplateColumns: [
@@ -234,9 +234,9 @@ export function CleanDocumentPreview({
             <div className="ml-auto grid text-right" style={summaryGridStyle}>
               <p className={muted}>Date:</p>
               <p>{placeholder(cleanDate(issueDate), "Issue date", previewMode)}</p>
-              {kind === "invoice" && dueDate ? (
+              {kind !== "receipt" && dueDate ? (
                 <>
-                  <p className={muted}>Due Date:</p>
+                  <p className={muted}>{kind === "quotation" ? "Valid until:" : "Due Date:"}</p>
                   <p>{cleanDate(dueDate)}</p>
                 </>
               ) : null}
@@ -296,18 +296,22 @@ export function CleanDocumentPreview({
         <div className="mt-10 ml-auto grid gap-y-3 text-right" style={summaryGridStyle}>
           <p className={muted}>Total:</p>
           <p>{cleanMoney(displayTotal)}</p>
-          {kind === "invoice" && numeric(paidAmount) > 0 ? (
+          {kind === "invoice" && paid > 0 ? (
             <>
               <p className={muted}>Paid:</p>
-              <p>{cleanMoney(paidAmount)}</p>
-              <p className="font-bold">Balance Due:</p>
-              <p className="font-bold">{cleanMoney(balanceDue)}</p>
+              <p>{cleanMoney(paid)}</p>
+              {balanceDue > 0 ? (
+                <>
+                  <p className="font-bold">Balance Due:</p>
+                  <p className="font-bold">{cleanMoney(balanceDue)}</p>
+                </>
+              ) : null}
             </>
           ) : null}
           {kind === "receipt" ? (
             <>
               <p className={muted}>Paid:</p>
-              <p>{cleanMoney(paidAmount ?? displayTotal)}</p>
+              <p>{cleanMoney(paid)}</p>
               {balanceDue > 0 ? (
                 <>
                   <p className="font-bold">Balance Due:</p>

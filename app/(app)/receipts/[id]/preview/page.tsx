@@ -4,6 +4,8 @@ import { FinalPdfPreviewFrame } from "@/components/FinalPdfPreviewFrame";
 import { PageHeader } from "@/components/PageHeader";
 import { requireCompanyUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { documentPdfHref } from "@/lib/document-pdf-links";
+import { IssuedPdfHistory } from "@/components/IssuedPdfHistory";
 
 export default async function ReceiptPreviewPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireCompanyUser();
@@ -12,13 +14,16 @@ export default async function ReceiptPreviewPage({ params }: { params: Promise<{
     where: { id, companyId: user.companyId },
     select: {
       id: true,
+      status: true,
+      amount: true,
       receiptNumber: true,
       pdfNeedsRegeneration: true,
-      pdfUrl: true
+      pdfVersion: true
     }
   });
 
   if (!receipt) notFound();
+  const hasPayment = receipt.status === "PAID" && receipt.amount.gt(0);
 
   return (
     <>
@@ -30,8 +35,8 @@ export default async function ReceiptPreviewPage({ params }: { params: Promise<{
             <Link className="btn btn-secondary" href={`/receipts/${receipt.id}`}>
               Back to receipt
             </Link>
-            {receipt.pdfUrl && !receipt.pdfNeedsRegeneration ? (
-              <a className="btn btn-primary" href={`/api/documents/receipt/${receipt.id}/pdf`} download>
+            {hasPayment && receipt.pdfVersion > 0 && !receipt.pdfNeedsRegeneration ? (
+              <a className="btn btn-primary" href={documentPdfHref("RECEIPT", receipt.id, receipt.pdfVersion)} download>
                 Download PDF
               </a>
             ) : null}
@@ -40,13 +45,16 @@ export default async function ReceiptPreviewPage({ params }: { params: Promise<{
       />
 
       <section className="overflow-hidden rounded-lg border border-line bg-white shadow-soft">
-        <FinalPdfPreviewFrame
+        {hasPayment ? <FinalPdfPreviewFrame
           documentId={receipt.id}
           documentType="RECEIPT"
           pdfNeedsRegeneration={receipt.pdfNeedsRegeneration}
-          pdfUrl={receipt.pdfUrl}
-        />
+          pdfVersion={receipt.pdfVersion}
+        /> : <p className="p-5 text-sm text-muted">A receipt PDF is available once the payment is posted.</p>}
       </section>
+      {receipt.pdfVersion > 0 ? (
+        <IssuedPdfHistory companyId={user.companyId} documentType="RECEIPT" documentId={receipt.id} />
+      ) : null}
     </>
   );
 }

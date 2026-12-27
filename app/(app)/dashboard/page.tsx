@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { money, shortDate } from "@/lib/format";
 import { requireCompanyUser } from "@/lib/auth";
-import { invoiceGrandTotal, invoiceOutstandingBalance, invoiceRecordedPaid } from "@/lib/invoice-amounts";
+import { invoiceDisplayStatus, invoiceGrandTotal, invoiceOutstandingBalance, invoiceRecordedPaid } from "@/lib/invoice-amounts";
 import { prisma } from "@/lib/prisma";
 
 export default async function DashboardPage() {
@@ -41,7 +41,7 @@ export default async function DashboardPage() {
           status: { not: DocumentStatus.CANCELLED },
           issueDate: { gte: startOfMonth },
           receipt: { is: null },
-          OR: [{ paidAmount: { gt: 0 } }, { status: DocumentStatus.PAID }]
+          paidAmount: { gt: 0 }
         },
         select: {
           total: true,
@@ -70,7 +70,7 @@ export default async function DashboardPage() {
       }),
       prisma.invoice.findMany({
         where: { companyId: user.companyId },
-        include: { customer: true },
+        include: { customer: true, receipt: { select: { status: true, amount: true, pdfUrl: true } } },
         orderBy: { createdAt: "desc" },
         take: 5
       }),
@@ -132,13 +132,14 @@ export default async function DashboardPage() {
           rows={recentInvoices.map((invoice) => ({
             href: `/invoices/${invoice.id}`,
             deleteAction: `/api/invoices/${invoice.id}/delete`,
+            canDelete: !invoice.pdfUrl && !invoice.receipt?.pdfUrl,
             deleteDescription:
               "This invoice will be permanently deleted. If it has a receipt, the linked receipt will be deleted too.",
             number: invoice.invoiceNumber,
             customer: invoice.customer.name,
             date: shortDate(invoice.issueDate),
             total: money(invoiceGrandTotal(invoice)),
-            status: invoice.status,
+            status: invoiceDisplayStatus(invoice),
             title: "Delete invoice?"
           }))}
         />
@@ -148,6 +149,7 @@ export default async function DashboardPage() {
           rows={recentQuotations.map((quotation) => ({
             href: `/quotations/${quotation.id}`,
             deleteAction: `/api/quotations/${quotation.id}/delete`,
+            canDelete: !quotation.pdfUrl,
             deleteDescription:
               "This quotation will be permanently deleted. If it is the latest draft quotation, its number can be reused.",
             number: quotation.quotationNumber,
@@ -164,6 +166,7 @@ export default async function DashboardPage() {
           rows={recentReceipts.map((receipt) => ({
             href: `/receipts/${receipt.id}`,
             deleteAction: `/api/receipts/${receipt.id}/delete`,
+            canDelete: !receipt.pdfUrl,
             deleteDescription: "This receipt will be permanently deleted.",
             number: receipt.receiptNumber,
             customer: receipt.customer.name,
@@ -188,6 +191,7 @@ function RecentList({
   rows: Array<{
     href: string;
     deleteAction: string;
+    canDelete: boolean;
     deleteDescription: string;
     number: string;
     customer: string;
@@ -213,14 +217,14 @@ function RecentList({
                 </div>
                 <div className="flex items-center gap-2">
                   <StatusPill status={row.status} />
-                  <DeleteDocumentButton
+                  {row.canDelete ? <DeleteDocumentButton
                     action={row.deleteAction}
                     buttonClassName="btn btn-secondary h-8 px-3 text-xs"
                     buttonLabel="Delete"
                     confirmLabel="Delete"
                     description={row.deleteDescription}
                     title={row.title}
-                  />
+                  /> : null}
                 </div>
               </div>
               <div className="mt-2 flex justify-between text-sm text-muted">

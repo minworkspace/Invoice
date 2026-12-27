@@ -1,3 +1,4 @@
+import { ScrollableTable } from "@/components/ScrollableTable";
 import Link from "next/link";
 import packageJson from "@/package.json";
 import { StatusPill } from "@/components/StatusPill";
@@ -100,7 +101,7 @@ export default async function AdminOverviewPage() {
         <StatCard label="Receipts" value={totalReceipts} helper="All companies" />
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-[1.25fr_0.75fr]">
+      <section className="grid gap-4 grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)]">
         <div className="panel">
           <div className="flex items-center justify-between gap-3">
             <div>
@@ -111,7 +112,7 @@ export default async function AdminOverviewPage() {
               All documents
             </Link>
           </div>
-          <div className="mt-4 overflow-x-auto">
+          <ScrollableTable label="Recent invoices" className="mt-4">
             <table className="w-full min-w-[720px] border-collapse">
               <thead className="table-head">
                 <tr>
@@ -143,7 +144,7 @@ export default async function AdminOverviewPage() {
               </tbody>
             </table>
             {!recentInvoices.length ? <p className="p-4 text-sm text-muted">No invoices yet.</p> : null}
-          </div>
+          </ScrollableTable>
         </div>
 
         <div className="space-y-4">

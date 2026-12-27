@@ -48,6 +48,7 @@ model Company {
   payments          Payment[]
   documentSequences DocumentNumberSequence[]
   whatsAppSendLogs  WhatsAppSendLog[]
+  issuedPdfs        IssuedDocumentPdf[]
 
   @@index([isActive])
   @@index([createdAt])
@@ -112,6 +113,22 @@ model DocumentNumberSequence {
   @@index([companyId])
 }
 
+model IssuedDocumentPdf {
+  companyId      String
+  documentType   DocumentType
+  documentId     String
+  version        Int
+  documentNumber String?
+  pdfKey         String
+  issuedAt       DateTime?
+  legacy         Boolean      @default(false)
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@id([companyId, documentType, documentId, version])
+  @@index([documentType, documentId, version])
+}
+
 model Customer {
   id        String   @id @default(cuid())
   companyId String
@@ -147,6 +164,7 @@ model Quotation {
   remarks              String?        @db.Text
   templateKey          String         @default("classic")
   pdfUrl               String?
+  pdfVersion           Int            @default(0)
   pdfGeneratedAt       DateTime?
   pdfNeedsRegeneration Boolean        @default(false)
   createdAt            DateTime       @default(now())
@@ -201,6 +219,7 @@ model Invoice {
   remarks              String?        @db.Text
   templateKey          String         @default("classic")
   pdfUrl               String?
+  pdfVersion           Int            @default(0)
   pdfGeneratedAt       DateTime?
   pdfNeedsRegeneration Boolean        @default(false)
   createdAt            DateTime       @default(now())
@@ -254,6 +273,7 @@ model Receipt {
   notes                String?        @db.Text
   templateKey          String         @default("classic")
   pdfUrl               String?
+  pdfVersion           Int            @default(0)
   pdfGeneratedAt       DateTime?
   pdfNeedsRegeneration Boolean        @default(false)
   createdAt            DateTime       @default(now())

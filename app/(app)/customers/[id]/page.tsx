@@ -1,3 +1,4 @@
+import { ScrollableTable } from "@/components/ScrollableTable";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CustomerEditor } from "@/components/CustomerEditor";
@@ -7,6 +8,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { StatusPill } from "@/components/StatusPill";
 import { requireUser } from "@/lib/auth";
 import { money, shortDate } from "@/lib/format";
+import { invoiceDisplayStatus, invoiceGrandTotal } from "@/lib/invoice-amounts";
 import { prisma } from "@/lib/prisma";
 
 export default async function CustomerDetailPage({
@@ -23,10 +25,11 @@ export default async function CustomerDetailPage({
   const customer = await prisma.customer.findFirst({
     where: { id, companyId: user.companyId },
     include: {
-      invoices: { orderBy: { issueDate: "desc" }, take: 20 },
+      invoices: { orderBy: { issueDate: "desc" }, take: 20, include: { receipt: { select: { amount: true, status: true } } } },
       quotations: { orderBy: { issueDate: "desc" }, take: 20 },
       receipts: { orderBy: { receiptDate: "desc" }, take: 20 },
       payments: {
+        where: { OR: [{ receiptId: null }, { receipt: { status: "PAID" } }] },
         orderBy: { paidAt: "desc" },
         take: 50,
         include: {
@@ -53,8 +56,8 @@ export default async function CustomerDetailPage({
       number: document.invoiceNumber,
       href: `/invoices/${document.id}`,
       date: document.issueDate,
-      amount: document.total,
-      status: document.status
+      amount: invoiceGrandTotal(document),
+      status: invoiceDisplayStatus(document)
     })),
     ...customer.receipts.map((document) => ({
       type: "Receipt",
@@ -91,7 +94,7 @@ export default async function CustomerDetailPage({
         }}
       />
 
-      <div className="overflow-hidden rounded-lg border border-line bg-white">
+      <ScrollableTable label="Customer documents" className="rounded-lg border border-line bg-white">
         <table className="w-full min-w-[760px] border-collapse">
           <thead className="table-head">
             <tr>
@@ -123,7 +126,7 @@ export default async function CustomerDetailPage({
           </tbody>
         </table>
         {!documents.length ? <p className="p-5 text-sm text-muted">No documents for this customer yet.</p> : null}
-      </div>
+      </ScrollableTable>
 
       <section className="mt-6 overflow-hidden rounded-lg border border-line bg-white">
         <div className="border-b border-line px-5 py-4">
@@ -132,7 +135,7 @@ export default async function CustomerDetailPage({
             Payments remain protected while linked to financial documents. Detached records can be removed here.
           </p>
         </div>
-        <div className="overflow-x-auto">
+        <ScrollableTable label="Customer payments">
           <table className="w-full min-w-[760px] border-collapse">
             <thead className="table-head">
               <tr>
@@ -192,7 +195,7 @@ export default async function CustomerDetailPage({
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollableTable>
         {!customer.payments.length ? <p className="p-5 text-sm text-muted">No payments for this customer.</p> : null}
       </section>
     </>

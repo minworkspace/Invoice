@@ -27,7 +27,12 @@ export function formatBytes(bytes: number) {
 }
 
 export async function pdfStorageSummary(companyId?: string) {
-  const summary = await getStorageUsage(companyId ? `uploads/company-${companyId}` : "uploads");
+  const suffix = companyId ? `/company-${companyId}` : "";
+  const [uploads, documents] = await Promise.all([
+    getStorageUsage(`uploads${suffix}`),
+    getStorageUsage(`private-pdfs${suffix}`)
+  ]);
+  const summary = { bytes: uploads.bytes + documents.bytes, files: uploads.files + documents.files };
 
   return {
     ...summary,
