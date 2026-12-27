@@ -1,3 +1,4 @@
+import { ScrollableTable } from "@/components/ScrollableTable";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AdminDeleteButton } from "@/components/AdminDeleteButton";
@@ -178,7 +179,7 @@ export default async function AdminCompanyDetailPage({
         <StatCard label="Receipts" value={company._count.receipts} />
       </section>
 
-      <section className="grid gap-4 xl:grid-cols-[0.8fr_1.2fr]">
+      <section className="grid gap-4 grid-cols-1 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
         <div className="panel">
           <h2 className="text-lg font-bold">Settings snapshot</h2>
           <dl className="mt-4 grid gap-3 text-sm">
@@ -204,7 +205,7 @@ export default async function AdminCompanyDetailPage({
               View all
             </Link>
           </div>
-          <div className="mt-4 overflow-x-auto">
+          <ScrollableTable label="Company users" className="mt-4">
             <table className="w-full min-w-[720px] border-collapse">
               <thead className="table-head">
                 <tr>
@@ -259,7 +260,7 @@ export default async function AdminCompanyDetailPage({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollableTable>
         </div>
       </section>
 

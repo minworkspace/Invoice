@@ -1,3 +1,4 @@
+import { ScrollableTable } from "@/components/ScrollableTable";
 import Link from "next/link";
 import fs from "fs";
 import { DocumentStatus, DocumentType, Prisma } from "@prisma/client";
@@ -258,7 +259,7 @@ export default async function AdminDocumentsPage({
         ) : null}
       </form>
 
-      <div className="overflow-hidden rounded-lg border border-line bg-white">
+      <ScrollableTable label="Documents" className="rounded-lg border border-line bg-white">
         <table className="w-full min-w-[1080px] border-collapse">
           <thead className="table-head">
             <tr>
@@ -304,7 +305,7 @@ export default async function AdminDocumentsPage({
           </tbody>
         </table>
         {!rows.length ? <p className="p-5 text-sm text-muted">No documents found.</p> : null}
-      </div>
+      </ScrollableTable>
 
       <AdminPager
         basePath="/admin/documents"

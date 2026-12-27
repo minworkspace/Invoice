@@ -1,3 +1,4 @@
+import { ScrollableTable } from "@/components/ScrollableTable";
 import Link from "next/link";
 import { DocumentType } from "@prisma/client";
 import { notFound } from "next/navigation";
@@ -115,8 +116,8 @@ export default async function QuotationDetailPage({
         </div>
       ) : null}
 
-      <section className="grid gap-6 lg:grid-cols-[1fr_320px]">
-        <div className="panel">
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="panel min-w-0 [overflow-wrap:anywhere]">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">To</p>
@@ -126,7 +127,7 @@ export default async function QuotationDetailPage({
             <StatusPill status={quotation.status} />
           </div>
 
-          <div className="mt-6 overflow-hidden rounded-md border border-line">
+          <ScrollableTable label="Quotation line items" className="mt-6 rounded-md border border-line">
             <table className="w-full min-w-[640px] border-collapse">
               <thead className="table-head">
                 <tr>
@@ -147,7 +148,7 @@ export default async function QuotationDetailPage({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollableTable>
 
           <div className="mt-6 grid gap-4 lg:grid-cols-3">
             <TextPanel title="Important notes" value={quotation.importantNotes} />
@@ -156,7 +157,7 @@ export default async function QuotationDetailPage({
           </div>
         </div>
 
-        <aside className="panel h-fit space-y-4">
+        <aside className="panel min-w-0 space-y-4 [overflow-wrap:anywhere] h-fit">
           <DetailRow label="Issue date" value={shortDate(quotation.issueDate)} />
           <DetailRow label="Valid until" value={shortDate(quotation.validUntil)} />
           <DetailRow label="Total" value={money(quotation.total)} strong />

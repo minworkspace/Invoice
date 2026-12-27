@@ -116,6 +116,24 @@ body:has(dialog[open]) {
   }
 }
 
+.customer-list {
+  container-type: inline-size;
+}
+
+.customer-list-table {
+  display: none;
+}
+
+@container (min-width: 49rem) {
+  .customer-list-cards {
+    display: none;
+  }
+
+  .customer-list-table {
+    display: block;
+  }
+}
+
 textarea,
 input,
 select,
@@ -160,4 +178,7 @@ button {
     @apply border-b border-line px-4 py-3 text-sm;
   }
 
+  .table-scroll {
+    @apply min-w-0 overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand;
+  }
 }

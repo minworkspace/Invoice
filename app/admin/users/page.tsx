@@ -1,3 +1,4 @@
+import { ScrollableTable } from "@/components/ScrollableTable";
 import Link from "next/link";
 import { Prisma } from "@prisma/client";
 import { AdminPager } from "@/components/AdminPager";
@@ -76,7 +77,7 @@ export default async function AdminUsersPage({
 
       <form className="panel flex flex-wrap gap-3">
         {params.companyId ? <input name="companyId" type="hidden" value={params.companyId} /> : null}
-        <input className="field min-w-72 flex-1" name="q" placeholder="Search user name, email, or company" defaultValue={q || ""} />
+        <input className="field min-w-0 flex-1 basis-64" name="q" placeholder="Search user name, email, or company" defaultValue={q || ""} />
         <button className="btn btn-secondary" type="submit">
           Search
         </button>
@@ -87,7 +88,7 @@ export default async function AdminUsersPage({
         ) : null}
       </form>
 
-      <div className="overflow-hidden rounded-lg border border-line bg-white">
+      <ScrollableTable label="Users" className="rounded-lg border border-line bg-white">
         <table className="w-full min-w-[980px] border-collapse">
           <thead className="table-head">
             <tr>
@@ -151,7 +152,7 @@ export default async function AdminUsersPage({
           </tbody>
         </table>
         {!users.length ? <p className="p-5 text-sm text-muted">No users found.</p> : null}
-      </div>
+      </ScrollableTable>
 
       <AdminPager basePath="/admin/users" page={page} pages={pages} params={{ q, companyId: params.companyId }} />
     </div>

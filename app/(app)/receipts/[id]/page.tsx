@@ -125,8 +125,8 @@ export default async function ReceiptDetailPage({
         </div>
       ) : null}
 
-      <section className="grid gap-6 lg:grid-cols-[1fr_320px]">
-        <div className="panel">
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="panel min-w-0 [overflow-wrap:anywhere]">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">Received from</p>
@@ -156,7 +156,7 @@ export default async function ReceiptDetailPage({
           </div>
         </div>
 
-        <aside className="panel h-fit space-y-4">
+        <aside className="panel min-w-0 space-y-4 [overflow-wrap:anywhere] h-fit">
           <DetailRow label="Receipt date" value={shortDate(receipt.receiptDate)} />
           <DetailRow label="Invoice" value={receipt.invoice.invoiceNumber} />
           <DetailRow label="Payment method" value={receipt.paymentMethod || "-"} />

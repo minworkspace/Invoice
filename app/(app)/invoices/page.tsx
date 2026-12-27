@@ -1,3 +1,4 @@
+import { ScrollableTable } from "@/components/ScrollableTable";
 import Link from "next/link";
 import { AdminPager } from "@/components/AdminPager";
 import { PageHeader } from "@/components/PageHeader";
@@ -93,7 +94,7 @@ export default async function InvoicesPage({
         </ul>
       ) : <p className="panel text-sm text-muted xl:hidden">No invoices found.</p>}
 
-      <div className="hidden overflow-x-auto rounded-lg border border-line bg-white xl:block">
+      <ScrollableTable label="Invoices" className="hidden rounded-lg border border-line bg-white xl:block">
         <table className="w-full min-w-[980px] border-collapse">
           <thead className="table-head">
             <tr>
@@ -129,7 +130,7 @@ export default async function InvoicesPage({
           </tbody>
         </table>
         {!invoices.length ? <p className="p-5 text-sm text-muted">No invoices found.</p> : null}
-      </div>
+      </ScrollableTable>
 
       <AdminPager
         basePath="/invoices"

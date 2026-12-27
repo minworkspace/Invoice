@@ -1,3 +1,4 @@
+import { ScrollableTable } from "@/components/ScrollableTable";
 import Link from "next/link";
 import { DocumentStatus } from "@prisma/client";
 import { AdminPager } from "@/components/AdminPager";
@@ -66,7 +67,7 @@ export default async function ReceiptsPage({
     <>
       <PageHeader title="Receipts" eyebrow="Documents" />
 
-      <form className="panel mb-5 grid gap-3 md:grid-cols-2 lg:grid-cols-[1fr_180px_160px_150px_150px_auto]">
+      <form className="panel mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_180px_160px_150px_150px_auto]">
         <input className="field" name="q" placeholder="Search customer, receipt, invoice" defaultValue={q || ""} />
         <select className="field" name="customerId" defaultValue={params?.customerId || ""}>
           <option value="">All customers</option>
@@ -91,7 +92,7 @@ export default async function ReceiptsPage({
         </button>
       </form>
 
-      <div className="overflow-x-auto rounded-lg border border-line bg-white" role="region" aria-label="Receipts" tabIndex={0}>
+      <ScrollableTable label="Receipts" className="rounded-lg border border-line bg-white">
         <table className="w-full min-w-[920px] border-collapse">
           <thead className="table-head">
             <tr>
@@ -129,7 +130,7 @@ export default async function ReceiptsPage({
           </tbody>
         </table>
         {!receipts.length ? <p className="p-5 text-sm text-muted">No receipts found.</p> : null}
-      </div>
+      </ScrollableTable>
 
       <AdminPager
         basePath="/receipts"
