@@ -5,6 +5,7 @@ import fsSync from "fs";
 import path from "path";
 import { MAX_LOGO_SIZE } from "@/lib/logo-shared";
 import { deleteFile, getLocalFilePath, saveFile } from "@/lib/storage";
+import { publicCompanyImageKey } from "@/lib/storage/public-assets";
 
 const ALLOWED_IMAGE_TYPES = new Set([
   "image/png",
@@ -61,7 +62,15 @@ function assertValidImageBytes(type: string, bytes: Buffer) {
 
 export function companyAssetPublicUrlToAbsolutePath(assetUrl?: string | null) {
   const key = assertManagedAssetKey(assetUrl);
-  return key ? getLocalFilePath(key) : null;
+  if (!key) return null;
+
+  // Use the same decoded key as the browser, while retaining literal legacy paths.
+  const decodedKey = publicCompanyImageKey(`/${key}`);
+  if (decodedKey && decodedKey !== key) {
+    const decodedPath = getLocalFilePath(decodedKey);
+    if (decodedPath && fsSync.existsSync(decodedPath)) return decodedPath;
+  }
+  return getLocalFilePath(key);
 }
 
 export function logoPublicUrlToAbsolutePath(logoUrl?: string | null) {
@@ -76,7 +85,7 @@ export function isPdfEmbeddableImage(assetUrl?: string | null) {
 
 export function companyAssetStatus(assetUrl?: string | null) {
   const key = assertManagedAssetKey(assetUrl);
-  const filePath = key ? getLocalFilePath(key) : null;
+  const filePath = companyAssetPublicUrlToAbsolutePath(assetUrl);
   const extension = key ? path.extname(key).toLowerCase() : "";
 
   return {

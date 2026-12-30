@@ -9,7 +9,8 @@ import { companyAssetPublicUrlToAbsolutePath } from "@/lib/logo";
 import { prisma } from "@/lib/prisma";
 import { money, moneyPlain as formatMoneyPlain, shortDate } from "@/lib/format";
 import { invoiceGrandTotal, invoiceOutstandingBalance, invoiceRecordedPaid } from "@/lib/invoice-amounts";
-import { issueDocumentPdf } from "@/lib/issued-document-pdfs";
+import { pdfIssuanceDate } from "@/lib/document-pdf-links";
+import { issueDocumentPdf, preparePdfIssuance, type ReplacementConfirmation } from "@/lib/issued-document-pdfs";
 import { joinDocumentText, sanitizeDocumentText, sanitizeNullableDocumentText, sanitizeNullablePhoneDisplay } from "@/lib/document-text";
 import { A4, CLASSIC_LAYOUT, CLEAN_LAYOUT } from "@/lib/document-layout";
 
@@ -17,6 +18,7 @@ type PdfTarget = {
   companyId: string;
   documentType: DocumentType;
   documentId: string;
+  confirmation?: ReplacementConfirmation;
 };
 
 let pdfKitFontsReady = false;
@@ -1062,16 +1064,24 @@ function preparePdfItems(items: PaginatedPdfItem[], maxChars = 900) {
   });
 }
 
-function addPdfPageNumbers(doc: PDFKit.PDFDocument) {
+function addPdfFooters(doc: PDFKit.PDFDocument, replacementIssuedAt?: Date) {
   const range = doc.bufferedPageRange();
-  if (range.count <= 1) return;
+  if (range.count <= 1 && !replacementIssuedAt) return;
 
   for (let index = range.start; index < range.start + range.count; index += 1) {
     doc.switchToPage(index);
-    doc.fillColor("#777777").font("Helvetica").fontSize(8).text(`Page ${index + 1} of ${range.count}`, 468, 815, {
-      width: 85,
-      align: "right"
-    });
+    if (replacementIssuedAt) {
+      doc.fillColor("#444444").font("Helvetica-Bold").fontSize(8).text(
+        `Replacement PDF issued ${pdfIssuanceDate(replacementIssuedAt.toISOString())} from current saved data.`,
+        42, 815, { width: 420, lineBreak: false }
+      );
+    }
+    if (range.count > 1) {
+      doc.fillColor("#777777").font("Helvetica").fontSize(8).text(`Page ${index + 1} of ${range.count}`, 468, 815, {
+        width: 85,
+        align: "right"
+      });
+    }
   }
 }
 
@@ -1512,7 +1522,7 @@ function pdfChunkToBuffer(chunk: unknown) {
   });
 }
 
-async function finishPdf(doc: PDFKit.PDFDocument, details: PdfLogContext) {
+async function finishPdf(doc: PDFKit.PDFDocument, details: PdfLogContext, replacementIssuedAt?: Date) {
   return new Promise<Buffer>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let settled = false;
@@ -1538,7 +1548,7 @@ async function finishPdf(doc: PDFKit.PDFDocument, details: PdfLogContext) {
     doc.on("error", fail);
 
     try {
-      addPdfPageNumbers(doc);
+      addPdfFooters(doc, replacementIssuedAt);
       doc.end();
     } catch (error) {
       fail(error);
@@ -1597,7 +1607,7 @@ function pdfDocumentContext(
   });
 }
 
-async function generateInvoicePdf(companyId: string, documentId: string) {
+async function generateInvoicePdf(companyId: string, documentId: string, confirmation?: ReplacementConfirmation) {
   const invoice = await prisma.invoice.findFirst({
     where: { id: documentId, companyId },
     include: {
@@ -1610,6 +1620,7 @@ async function generateInvoicePdf(companyId: string, documentId: string) {
   });
   if (!invoice) throw new Error("Invoice not found.");
 
+  const issuance = await preparePdfIssuance(DocumentType.INVOICE, invoice, confirmation);
   const context = pdfDocumentContext(DocumentType.INVOICE, invoice);
   withPdfStage("prepare-fonts", context, () => ensurePdfKitStandardFontData());
   const assets = await withAsyncPdfStage("prepare-assets", context, () => preparePdfAssets(invoice.company));
@@ -1644,11 +1655,11 @@ async function generateInvoicePdf(companyId: string, documentId: string) {
     }
   });
 
-  const pdfBuffer = await finishPdf(doc, { ...context, resolvedTemplateKey: template.key });
-  return issueDocumentPdf(DocumentType.INVOICE, invoice, invoice.invoiceNumber, pdfBuffer);
+  const pdfBuffer = await finishPdf(doc, { ...context, resolvedTemplateKey: template.key }, issuance.replacement ? issuance.issuedAt : undefined);
+  return issueDocumentPdf(DocumentType.INVOICE, invoice, invoice.invoiceNumber, pdfBuffer, issuance);
 }
 
-async function generateQuotationPdf(companyId: string, documentId: string) {
+async function generateQuotationPdf(companyId: string, documentId: string, confirmation?: ReplacementConfirmation) {
   const quotation = await prisma.quotation.findFirst({
     where: { id: documentId, companyId },
     include: {
@@ -1659,6 +1670,7 @@ async function generateQuotationPdf(companyId: string, documentId: string) {
   });
   if (!quotation) throw new Error("Quotation not found.");
 
+  const issuance = await preparePdfIssuance(DocumentType.QUOTATION, quotation, confirmation);
   const context = pdfDocumentContext(DocumentType.QUOTATION, quotation);
   withPdfStage("prepare-fonts", context, () => ensurePdfKitStandardFontData());
   const assets = await withAsyncPdfStage("prepare-assets", context, () => preparePdfAssets(quotation.company));
@@ -1691,11 +1703,11 @@ async function generateQuotationPdf(companyId: string, documentId: string) {
     }
   });
 
-  const pdfBuffer = await finishPdf(doc, { ...context, resolvedTemplateKey: template.key });
-  return issueDocumentPdf(DocumentType.QUOTATION, quotation, quotation.quotationNumber, pdfBuffer);
+  const pdfBuffer = await finishPdf(doc, { ...context, resolvedTemplateKey: template.key }, issuance.replacement ? issuance.issuedAt : undefined);
+  return issueDocumentPdf(DocumentType.QUOTATION, quotation, quotation.quotationNumber, pdfBuffer, issuance);
 }
 
-async function generateReceiptPdf(companyId: string, documentId: string) {
+async function generateReceiptPdf(companyId: string, documentId: string, confirmation?: ReplacementConfirmation) {
   const receipt = await prisma.receipt.findFirst({
     where: { id: documentId, companyId },
     include: {
@@ -1713,6 +1725,7 @@ async function generateReceiptPdf(companyId: string, documentId: string) {
     throw new Error("A receipt PDF requires a recorded payment.");
   }
 
+  const issuance = await preparePdfIssuance(DocumentType.RECEIPT, receipt, confirmation);
   const context = pdfDocumentContext(DocumentType.RECEIPT, {
     ...receipt,
     items: receipt.invoice.items,
@@ -1752,18 +1765,18 @@ async function generateReceiptPdf(companyId: string, documentId: string) {
     }
   });
 
-  const pdfBuffer = await finishPdf(doc, { ...context, resolvedTemplateKey: template.key });
-  return issueDocumentPdf(DocumentType.RECEIPT, receipt, receipt.receiptNumber, pdfBuffer);
+  const pdfBuffer = await finishPdf(doc, { ...context, resolvedTemplateKey: template.key }, issuance.replacement ? issuance.issuedAt : undefined);
+  return issueDocumentPdf(DocumentType.RECEIPT, receipt, receipt.receiptNumber, pdfBuffer, issuance);
 }
 
 export async function generateDocumentPdf(target: PdfTarget) {
   if (target.documentType === DocumentType.INVOICE) {
-    return generateInvoicePdf(target.companyId, target.documentId);
+    return generateInvoicePdf(target.companyId, target.documentId, target.confirmation);
   }
 
   if (target.documentType === DocumentType.QUOTATION) {
-    return generateQuotationPdf(target.companyId, target.documentId);
+    return generateQuotationPdf(target.companyId, target.documentId, target.confirmation);
   }
 
-  return generateReceiptPdf(target.companyId, target.documentId);
+  return generateReceiptPdf(target.companyId, target.documentId, target.confirmation);
 }

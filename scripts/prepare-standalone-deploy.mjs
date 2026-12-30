@@ -150,7 +150,7 @@ async function rewriteStandalonePackageJson() {
   const packageJson = JSON.parse(await fs.readFile(packagePath, "utf8"));
   packageJson.scripts = {
     ...(packageJson.scripts || {}),
-    start: "node scripts/prepare-storage.mjs && node scripts/prepare-static-assets.mjs . && node server.js",
+    start: "node server.js",
     prisma: "prisma",
     "prisma:generate": "prisma generate",
     "migrate:deploy": "prisma migrate deploy"
@@ -351,10 +351,17 @@ if (process.env.RUNTIME_DIAGNOSTICS === "true") {
 // open page from the previous deployment can finish its navigation safely.
 const invoiceAppPath = require("node:path");
 const invoiceAppChildProcess = require("node:child_process");
+const invoiceAppStorageCheck = invoiceAppChildProcess.spawnSync(
+  process.execPath,
+  [invoiceAppPath.join(__dirname, "scripts", "prepare-storage.mjs"), "--check-only"],
+  { cwd: __dirname, env: process.env, stdio: "inherit" }
+);
+if (invoiceAppStorageCheck.error || invoiceAppStorageCheck.status !== 0) process.exit(1);
+
 const invoiceAppStaticPreparation = invoiceAppChildProcess.spawnSync(
   process.execPath,
-  [invoiceAppPath.join(__dirname, "scripts", "prepare-static-assets.mjs"), __dirname],
-  { env: process.env, stdio: "inherit" }
+  [invoiceAppPath.join(__dirname, "scripts", "prepare-static-assets.mjs"), __dirname, "--restore-only"],
+  { cwd: __dirname, env: process.env, stdio: "inherit" }
 );
 
 if (invoiceAppStaticPreparation.error || invoiceAppStaticPreparation.status !== 0) {

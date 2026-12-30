@@ -9,6 +9,7 @@ import {
 import { ClassicDocumentPreview } from "@/components/document-templates/ClassicDocumentPreview";
 import { CleanDocumentPreview } from "@/components/document-templates/CleanDocumentPreview";
 import { FinalPdfPreviewFrame } from "@/components/FinalPdfPreviewFrame";
+import type { PdfPreviewState } from "@/lib/document-pdf-links";
 import { fromMinor, toMinor, zeroMinor } from "@/lib/document-calculations";
 import { MutationForm, MutationSubmitButton, type MutationAction } from "@/components/MutationForm";
 
@@ -17,6 +18,7 @@ type ReceiptFormProps = {
   documentId?: string;
   initialPreviewMode?: "live" | "final";
   pdfVersion?: number;
+  pdfState?: PdfPreviewState;
   pdfNeedsRegeneration?: boolean;
   company: {
     name: string;
@@ -63,6 +65,7 @@ export function ReceiptForm({
   documentId,
   initialPreviewMode = "live",
   pdfVersion,
+  pdfState,
   pdfNeedsRegeneration,
   company,
   customer,
@@ -309,6 +312,7 @@ export function ReceiptForm({
                     hasUnsavedChanges={isDirty}
                     pdfNeedsRegeneration={pdfNeedsRegeneration}
                     pdfVersion={pdfVersion}
+                    pdfState={pdfState}
                   />
                 ) : template.key === "clean" ? (
                   <CleanDocumentPreview

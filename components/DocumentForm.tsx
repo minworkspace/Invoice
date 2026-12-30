@@ -9,6 +9,7 @@ import {
 import { ClassicDocumentPreview } from "@/components/document-templates/ClassicDocumentPreview";
 import { CleanDocumentPreview } from "@/components/document-templates/CleanDocumentPreview";
 import { FinalPdfPreviewFrame } from "@/components/FinalPdfPreviewFrame";
+import type { PdfPreviewState } from "@/lib/document-pdf-links";
 import { MutationForm, MutationSubmitButton, type MutationAction } from "@/components/MutationForm";
 import { fromMinor, lineItemAmounts, minorNumber, toMinor, zeroMinor } from "@/lib/document-calculations";
 import { sanitizePhoneDisplay } from "@/lib/document-text";
@@ -44,6 +45,7 @@ type DocumentFormProps = {
   documentId?: string;
   initialPreviewMode?: "live" | "final";
   pdfVersion?: number;
+  pdfState?: PdfPreviewState;
   pdfNeedsRegeneration?: boolean;
   kind: "invoice" | "quotation";
   paymentManagedByReceipt?: boolean;
@@ -86,6 +88,7 @@ export function DocumentForm({
   documentId,
   initialPreviewMode = "live",
   pdfVersion,
+  pdfState,
   pdfNeedsRegeneration,
   kind,
   paymentManagedByReceipt = false,
@@ -474,6 +477,7 @@ export function DocumentForm({
               documentType={kind === "invoice" ? "INVOICE" : "QUOTATION"}
               pdfNeedsRegeneration={pdfNeedsRegeneration}
               pdfVersion={pdfVersion}
+              pdfState={pdfState}
               hasUnsavedChanges={isDirty}
               initialPreviewMode={initialPreviewMode}
             />
@@ -514,6 +518,7 @@ function DocumentLivePreview({
   documentType,
   pdfNeedsRegeneration,
   pdfVersion,
+  pdfState,
   hasUnsavedChanges,
   initialPreviewMode,
 }: {
@@ -537,6 +542,7 @@ function DocumentLivePreview({
   documentType: "INVOICE" | "QUOTATION";
   pdfNeedsRegeneration?: boolean;
   pdfVersion?: number;
+  pdfState?: PdfPreviewState;
   hasUnsavedChanges?: boolean;
   initialPreviewMode?: "live" | "final";
 }) {
@@ -586,6 +592,7 @@ function DocumentLivePreview({
             hasUnsavedChanges={hasUnsavedChanges}
             pdfNeedsRegeneration={pdfNeedsRegeneration}
             pdfVersion={pdfVersion}
+            pdfState={pdfState}
           />
         ) : template.key === "clean" ? (
           <CleanDocumentPreview

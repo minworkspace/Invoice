@@ -3,6 +3,7 @@ import { Readable } from "stream";
 import { DocumentType, UserRole } from "@prisma/client";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
+import { isApprovedUnavailablePdf } from "@/lib/document-pdf-state";
 import { getLocalFilePath } from "@/lib/storage";
 import { prisma } from "@/lib/prisma";
 
@@ -41,9 +42,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ docu
 
   const issued = await prisma.issuedDocumentPdf.findFirst({
     where: { ...companyScope, documentType, documentId: id, version },
-    select: { pdfKey: true, documentNumber: true }
+    select: { companyId: true, documentType: true, documentId: true, version: true,
+      pdfKey: true, documentNumber: true, issuedAt: true, legacy: true }
   });
-  if (!issued) notFound();
+  if (!issued || await isApprovedUnavailablePdf(issued)) notFound();
 
   const filePath = getLocalFilePath(issued.pdfKey);
   if (!filePath || !fs.existsSync(filePath)) notFound();

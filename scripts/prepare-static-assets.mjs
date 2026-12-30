@@ -80,10 +80,15 @@ async function main() {
   const storageRoot = resolveStorageRoot();
   const archiveRoot = path.join(storageRoot, ".next-static-builds");
   const snapshotDir = path.join(archiveRoot, buildId);
+  const restoreOnly = process.argv.includes("--restore-only");
 
-  await fs.mkdir(archiveRoot, { recursive: true });
-  await snapshotCurrentBuild(staticDir, snapshotDir);
-  await fs.writeFile(path.join(snapshotDir, ".last-used"), `${new Date().toISOString()}\n`);
+  if (restoreOnly) {
+    if (!(await pathExists(archiveRoot))) return;
+  } else {
+    await fs.mkdir(archiveRoot, { recursive: true });
+    await snapshotCurrentBuild(staticDir, snapshotDir);
+    await fs.writeFile(path.join(snapshotDir, ".last-used"), `${new Date().toISOString()}\n`);
+  }
 
   const snapshots = await retainedSnapshots(archiveRoot, buildId);
   const retained = snapshots.slice(0, RETAINED_BUILD_COUNT);
@@ -96,8 +101,10 @@ async function main() {
     });
   }
 
-  for (const snapshot of snapshots.slice(RETAINED_BUILD_COUNT)) {
-    await fs.rm(snapshot.snapshotDir, { recursive: true, force: true });
+  if (!restoreOnly) {
+    for (const snapshot of snapshots.slice(RETAINED_BUILD_COUNT)) {
+      await fs.rm(snapshot.snapshotDir, { recursive: true, force: true });
+    }
   }
 
   console.log(

@@ -9,6 +9,7 @@ import { FormInputError, formDate, formMoney, formStatus, formString, nullableSt
 import { invoiceSettlementStatus } from "@/lib/invoice-amounts";
 import { versionedLogoUrl } from "@/lib/logo-shared";
 import { prisma } from "@/lib/prisma";
+import { getDocumentPdfState } from "@/lib/document-pdf-state";
 import { ensureCompanySettings } from "@/lib/company-settings";
 import { authorizeCompanyMutation } from "@/lib/mutation-auth";
 import { mutationError, mutationSuccess } from "@/lib/mutation-result";
@@ -125,6 +126,7 @@ export default async function EditReceiptPage({
   ]);
 
   if (!receipt) notFound();
+  const pdf = await getDocumentPdfState("RECEIPT", receipt);
 
   return (
     <>
@@ -144,6 +146,7 @@ export default async function EditReceiptPage({
         documentId={receipt.id}
         pdfNeedsRegeneration={receipt.pdfNeedsRegeneration}
         pdfVersion={receipt.pdfVersion}
+        pdfState={pdf.preview}
         company={{
           name: receipt.company.name,
           email: receipt.company.email,

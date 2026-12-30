@@ -26,14 +26,18 @@ export async function POST(request: Request) {
         : "receipts";
 
   try {
-    const { version } = await generateDocumentPdf({
+    const issued = await generateDocumentPdf({
       companyId: user.companyId,
       documentType,
-      documentId
+      documentId,
+      confirmation: formData.get("issueReplacement") === "1" ? {
+        expectedVersion: String(formData.get("expectedVersion") ?? ""),
+        expectedUpdatedAt: String(formData.get("expectedUpdatedAt") ?? "")
+      } : undefined
     });
 
     if (wantsJson) {
-      return NextResponse.json({ version });
+      return NextResponse.json(issued);
     }
 
     return localRedirect(`/${basePath}/${documentId}?pdf=generated`);

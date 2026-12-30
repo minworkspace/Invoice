@@ -6,6 +6,7 @@ import { requireCompanyUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { documentPdfHref } from "@/lib/document-pdf-links";
 import { IssuedPdfHistory } from "@/components/IssuedPdfHistory";
+import { getDocumentPdfState } from "@/lib/document-pdf-state";
 
 export default async function InvoicePreviewPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireCompanyUser();
@@ -14,6 +15,8 @@ export default async function InvoicePreviewPage({ params }: { params: Promise<{
     where: { id, companyId: user.companyId },
     select: {
       id: true,
+      companyId: true,
+      updatedAt: true,
       invoiceNumber: true,
       pdfNeedsRegeneration: true,
       pdfVersion: true
@@ -21,6 +24,7 @@ export default async function InvoicePreviewPage({ params }: { params: Promise<{
   });
 
   if (!invoice) notFound();
+  const pdf = await getDocumentPdfState("INVOICE", invoice);
 
   return (
     <>
@@ -32,7 +36,7 @@ export default async function InvoicePreviewPage({ params }: { params: Promise<{
             <Link className="btn btn-secondary" href={`/invoices/${invoice.id}`}>
               Back to invoice
             </Link>
-            {invoice.pdfVersion > 0 && !invoice.pdfNeedsRegeneration ? (
+            {pdf.preview.latestAvailable && !invoice.pdfNeedsRegeneration ? (
               <a className="btn btn-primary" href={documentPdfHref("INVOICE", invoice.id, invoice.pdfVersion)} download>
                 Download PDF
               </a>
@@ -47,10 +51,11 @@ export default async function InvoicePreviewPage({ params }: { params: Promise<{
           documentType="INVOICE"
           pdfNeedsRegeneration={invoice.pdfNeedsRegeneration}
           pdfVersion={invoice.pdfVersion}
+          pdfState={pdf.preview}
         />
       </section>
       {invoice.pdfVersion > 0 ? (
-        <IssuedPdfHistory companyId={user.companyId} documentType="INVOICE" documentId={invoice.id} />
+        <IssuedPdfHistory versions={pdf.versions} documentType="INVOICE" documentId={invoice.id} />
       ) : null}
     </>
   );
