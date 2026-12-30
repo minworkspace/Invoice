@@ -1,28 +1,28 @@
 import { createHash } from "node:crypto";
-import { open, readFile, realpath, writeFile } from "node:fs/promises";
+import { open, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DocumentType, PrismaClient } from "@prisma/client";
-import { isWithinPath, resolveLocalStoragePath } from "../lib/storage/local-path";
+import {
+  isAbsentPdfPath, isApprovedMissingOriginal, isPdfReference, loadMissingOriginalApproval, pdfIdentity,
+  type PdfIdentity, type PdfReference
+} from "../lib/legacy-pdf-approval";
+import { isWithinPath, normalizeStorageKey, resolveLocalStoragePath } from "../lib/storage/local-path";
 
 type Layout = "legacy" | "versioned";
-type PdfIdentity = { companyId: string; documentType: DocumentType; documentId: string; version: number };
-type PdfReference = PdfIdentity & { pdfKey: string };
-type PdfEntry = PdfIdentity & (
+type Approval = Awaited<ReturnType<typeof loadMissingOriginalApproval>>;
+type PdfEntry = PdfReference & (
   { status: "ok"; bytes: number; sha256: string } |
-  { status: "missing" | "unreadable" | "invalid-pdf" }
+  { status: "approved-missing" | "missing" | "unreadable" | "invalid-pdf" }
 );
 type Manifest = {
-  format: 1;
+  format: 2;
   layout: Layout;
+  approvalSha256: string | null;
   entries: PdfEntry[];
   unmapped: PdfIdentity[];
 };
 
 const prisma = new PrismaClient();
-
-function identityKey({ companyId, documentType, documentId, version }: PdfIdentity) {
-  return JSON.stringify([companyId, documentType, documentId, version]);
-}
 
 async function detectLayout(): Promise<Layout> {
   const [schema, failed] = await Promise.all([
@@ -45,7 +45,7 @@ async function detectLayout(): Promise<Layout> {
 
 async function collectReferences(layout: Layout) {
   const versioned = layout === "versioned";
-  const select = { companyId: true, id: true, pdfUrl: true, pdfVersion: versioned } as const;
+  const select = { companyId: true, id: true, pdfUrl: true, pdfGeneratedAt: true, pdfVersion: versioned } as const;
   const where = versioned
     ? { OR: [{ pdfUrl: { not: null } }, { pdfVersion: { gt: 0 } }] }
     : { pdfUrl: { not: null } };
@@ -54,10 +54,17 @@ async function collectReferences(layout: Layout) {
     prisma.quotation.findMany({ where, select }),
     prisma.receipt.findMany({ where, select }),
     versioned ? prisma.issuedDocumentPdf.findMany({
-      select: { companyId: true, documentType: true, documentId: true, version: true, pdfKey: true }
+      select: { companyId: true, documentType: true, documentId: true, version: true, pdfKey: true, issuedAt: true, legacy: true }
     }) : []
   ]);
-  const references = new Map(archives.map((archive) => [identityKey(archive), archive]));
+  const references: PdfReference[] = archives.map((archive) => ({ ...archive, issuedAt: archive.issuedAt?.toISOString() ?? null }));
+  const latest = new Map<string, PdfReference>();
+  for (const reference of references) {
+    const key = pdfIdentity({ ...reference, version: 1 });
+    const prior = latest.get(key);
+    if (!prior || reference.version > prior.version) latest.set(key, reference);
+  }
+
   const unmapped: PdfIdentity[] = [];
   for (const [documentType, documents] of [
     [DocumentType.INVOICE, invoices],
@@ -65,70 +72,120 @@ async function collectReferences(layout: Layout) {
     [DocumentType.RECEIPT, receipts]
   ] as const) {
     for (const document of documents) {
-      if (!document.pdfUrl && !document.pdfVersion) continue;
-      const identity = { companyId: document.companyId, documentType, documentId: document.id, version: versioned ? document.pdfVersion : 1 };
-      const key = identityKey(identity);
+      const original = { companyId: document.companyId, documentType, documentId: document.id, version: 1 };
+      const issuedAt = document.pdfGeneratedAt?.toISOString() ?? null;
       if (versioned) {
-        if (!identity.version || !document.pdfUrl || references.get(key)?.pdfKey !== document.pdfUrl) unmapped.push(identity);
+        const key = pdfIdentity(original);
+        const archive = latest.get(key);
+        if (!archive || archive.version !== document.pdfVersion || archive.pdfKey !== document.pdfUrl ||
+          archive.issuedAt !== issuedAt) unmapped.push(original);
+        latest.delete(key);
       } else if (document.pdfUrl) {
-        references.set(key, { ...identity, pdfKey: document.pdfUrl });
+        references.push({ ...original, pdfKey: document.pdfUrl, issuedAt, legacy: true });
+      } else {
+        unmapped.push(original);
       }
     }
   }
+  unmapped.push(...latest.values());
   return { references, unmapped };
 }
 
-async function inspectPdf(storageRoot: string, canonicalRoot: string, { pdfKey, ...identity }: PdfReference): Promise<PdfEntry> {
-  const filename = resolveLocalStoragePath(storageRoot, pdfKey);
-  if (!filename) return { ...identity, status: "unreadable" };
+async function inspectPdf(
+  canonicalRoot: string, reference: PdfReference, approval: Approval
+): Promise<PdfEntry> {
+  const filename = resolveLocalStoragePath(canonicalRoot, reference.pdfKey);
+  if (!isPdfReference(reference) || !filename) return { ...reference, status: "unreadable" };
   try {
     const canonicalPath = await realpath(filename);
-    if (!isWithinPath(canonicalRoot, canonicalPath)) return { ...identity, status: "unreadable" };
+    if (!isWithinPath(canonicalRoot, canonicalPath) || !(await stat(canonicalPath)).isFile()) {
+      return { ...reference, status: "unreadable" };
+    }
     const file = await open(canonicalPath, "r");
     try {
-      const stat = await file.stat();
-      if (!stat.isFile()) return { ...identity, status: "unreadable" };
-      const header = Buffer.alloc(Math.min(8, stat.size));
-      const tail = Buffer.alloc(Math.min(1024, stat.size));
+      const info = await file.stat();
+      if (!info.isFile()) return { ...reference, status: "unreadable" };
+      const header = Buffer.alloc(Math.min(8, info.size));
+      const tail = Buffer.alloc(Math.min(1024, info.size));
       await file.read(header, 0, header.length, 0);
-      await file.read(tail, 0, tail.length, stat.size - tail.length);
+      await file.read(tail, 0, tail.length, info.size - tail.length);
       if (!header.toString().startsWith("%PDF-") || !tail.toString().trimEnd().endsWith("%%EOF")) {
-        return { ...identity, status: "invalid-pdf" };
+        return { ...reference, status: "invalid-pdf" };
       }
-      const hash = createHash("sha256");
-      for await (const chunk of file.createReadStream({ start: 0, autoClose: false })) hash.update(chunk);
-      return { ...identity, status: "ok", bytes: stat.size, sha256: hash.digest("hex") };
+      const sha256 = createHash("sha256");
+      for await (const chunk of file.createReadStream({ start: 0, autoClose: false })) sha256.update(chunk);
+      return { ...reference, status: "ok", bytes: info.size, sha256: sha256.digest("hex") };
     } finally {
       await file.close();
     }
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException)?.code;
-    return { ...identity, status: code === "ENOENT" || code === "ENOTDIR" ? "missing" : "unreadable" };
+    if ((error as NodeJS.ErrnoException)?.code !== "ENOENT" || !(await isAbsentPdfPath(canonicalRoot, filename))) {
+      return { ...reference, status: "unreadable" };
+    }
+    return { ...reference, status: isApprovedMissingOriginal(approval, reference) ? "approved-missing" : "missing" };
   }
 }
 
-async function capture(storageRoot: string): Promise<Manifest> {
+function duplicates(entries: PdfReference[]) {
+  return entries.length !== new Set(entries.map(pdfIdentity)).size ||
+    entries.length !== new Set(entries.map((entry) => normalizeStorageKey(entry.pdfKey))).size;
+}
+
+async function capture(storageRoot: string, approval: Approval): Promise<Manifest> {
   const [layout, canonicalRoot] = await Promise.all([detectLayout(), realpath(storageRoot)]);
   const { references, unmapped } = await collectReferences(layout);
   const entries: PdfEntry[] = [];
-  for (const [, reference] of [...references.entries()].sort(([first], [second]) => first.localeCompare(second))) {
-    entries.push(await inspectPdf(storageRoot, canonicalRoot, reference));
+  for (const reference of references.sort((a, b) => pdfIdentity(a).localeCompare(pdfIdentity(b)))) {
+    entries.push(await inspectPdf(canonicalRoot, reference, approval));
   }
-  return { format: 1, layout, entries, unmapped };
+  return { format: 2, layout, approvalSha256: approval.sha256, entries, unmapped };
 }
 
-function report(manifest: Manifest) {
+function report(manifest: Manifest, approval: Approval) {
   const { entries, unmapped, layout } = manifest;
-  const failed = entries.filter((entry) => entry.status !== "ok");
+  const count = (status: PdfEntry["status"]) => entries.filter((entry) => entry.status === status).length;
+  const approvedMissing = count("approved-missing");
+  const unusedApprovals = approval.entries.size - approvedMissing;
+  const duplicateReferences = duplicates(entries);
   console.log(JSON.stringify({
-    layout, versions: entries.length,
-    readable: entries.length - failed.length,
-    missing: failed.filter((entry) => entry.status === "missing").length,
-    unreadable: failed.filter((entry) => entry.status === "unreadable").length,
-    invalidPdf: failed.filter((entry) => entry.status === "invalid-pdf").length,
-    unmapped: unmapped.length
+    layout, versions: entries.length, readable: count("ok"), approvedMissing, unusedApprovals,
+    missing: count("missing"), unreadable: count("unreadable"), invalidPdf: count("invalid-pdf"),
+    unmapped: unmapped.length, duplicateReferences
   }));
-  return failed.length === 0 && unmapped.length === 0;
+  return count("ok") + approvedMissing === entries.length && unmapped.length === 0 &&
+    unusedApprovals === 0 && !duplicateReferences;
+}
+
+async function readBaseline(filename: string, root: string, approval: Approval): Promise<Manifest> {
+  const canonical = await realpath(filename);
+  const info = await stat(canonical);
+  if (isWithinPath(await realpath(process.cwd()), canonical) || isWithinPath(root, canonical) ||
+    !info.isFile() || (info.mode & 0o077) !== 0) {
+    throw new Error("Keep the baseline outside the application and PDF storage. Restrict it to its owner.");
+  }
+  const bytes = await readFile(canonical);
+  const pinnedHash = process.env.INVOICE_PDF_BASELINE_SHA256?.trim();
+  if ((pinnedHash || approval.sha256) && pinnedHash !== createHash("sha256").update(bytes).digest("hex")) {
+    throw new Error("The private baseline must match its reviewed SHA-256.");
+  }
+
+  const invalid = () => new Error("The private baseline is incomplete or does not match the approved exceptions. Capture a healthy format 2 baseline.");
+  let baseline: Manifest;
+  try {
+    baseline = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    throw invalid();
+  }
+  if (!baseline || baseline.format !== 2 || !["legacy", "versioned"].includes(baseline.layout) ||
+    baseline.approvalSha256 !== approval.sha256 || !Array.isArray(baseline.entries) ||
+    !Array.isArray(baseline.unmapped) || baseline.unmapped.length ||
+    baseline.entries.some((entry) => !isPdfReference(entry) ||
+      (entry.status === "ok"
+        ? !Number.isSafeInteger(entry.bytes) || entry.bytes <= 0 || !/^[a-f0-9]{64}$/.test(entry.sha256)
+        : entry.status !== "approved-missing" || !isApprovedMissingOriginal(approval, entry))) ||
+    duplicates(baseline.entries) ||
+    baseline.entries.filter((entry) => entry.status === "approved-missing").length !== approval.entries.size) throw invalid();
+  return baseline;
 }
 
 async function main() {
@@ -139,33 +196,37 @@ async function main() {
     throw new Error("Usage: yarn pdf:preflight capture|verify /absolute/private/manifest.json [--require-archive on verify]");
   }
   const storageRoot = process.env.STORAGE_ROOT?.trim();
-  if (!process.env.DATABASE_URL || !storageRoot || !path.isAbsolute(storageRoot) || isWithinPath(process.cwd(), storageRoot)) {
+  if (!process.env.DATABASE_URL || !storageRoot || !path.isAbsolute(storageRoot)) {
     throw new Error("Set DATABASE_URL and an absolute STORAGE_ROOT outside the application directory.");
   }
-  const manifest = await capture(storageRoot);
-  const healthy = report(manifest);
+  const cwd = await realpath(process.cwd());
+  const root = await realpath(storageRoot);
+  const parent = await realpath(path.dirname(manifestPath));
+  if (isWithinPath(cwd, root) || isWithinPath(cwd, parent) || isWithinPath(root, parent)) {
+    throw new Error("Keep the baseline outside the application and PDF storage directories.");
+  }
+  const approval = await loadMissingOriginalApproval();
+  const manifest = await capture(root, approval);
+  const healthy = report(manifest, approval);
   if (mode === "capture") {
-    await writeFile(manifestPath, JSON.stringify(manifest) + "\n", { mode: 0o600, flag: "wx" });
+    await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + "\n", { mode: 0o600, flag: "wx" });
     if (!healthy) process.exitCode = 1;
     return;
   }
 
-  const baseline = JSON.parse(await readFile(manifestPath, "utf8")) as Manifest;
-  if (baseline.format !== 1 || (baseline.layout !== "legacy" && baseline.layout !== "versioned") ||
-      !Array.isArray(baseline.entries) || !Array.isArray(baseline.unmapped) ||
-      baseline.unmapped.length > 0 || baseline.entries.some((entry) => entry.status !== "ok")) {
-    throw new Error("The baseline is incomplete. Resolve archive gaps and capture a healthy baseline.");
-  }
+  const baseline = await readBaseline(manifestPath, root, approval);
   if ((requireArchive || baseline.layout === "versioned") && manifest.layout !== "versioned") {
     throw new Error("The versioned archive is required for this verification.");
   }
-  const actual = new Map(manifest.entries.map((entry) => [identityKey(entry), entry]));
+
+  const actual = new Map(manifest.entries.map((entry) => [pdfIdentity(entry), entry]));
   let differences = 0;
   for (const expected of baseline.entries) {
-    const key = identityKey(expected);
+    const key = pdfIdentity(expected);
     const entry = actual.get(key);
-    if (entry?.status !== "ok" || expected.status !== "ok" ||
-        entry.bytes !== expected.bytes || entry.sha256 !== expected.sha256) differences++;
+    if (!entry || entry.status !== expected.status || entry.pdfKey !== expected.pdfKey ||
+      entry.issuedAt !== expected.issuedAt || entry.legacy !== expected.legacy ||
+      (expected.status === "ok" && (entry.status !== "ok" || entry.bytes !== expected.bytes || entry.sha256 !== expected.sha256))) differences++;
     actual.delete(key);
   }
   differences += actual.size;

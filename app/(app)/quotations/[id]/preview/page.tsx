@@ -6,6 +6,7 @@ import { requireCompanyUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { documentPdfHref } from "@/lib/document-pdf-links";
 import { IssuedPdfHistory } from "@/components/IssuedPdfHistory";
+import { getDocumentPdfState } from "@/lib/document-pdf-state";
 
 export default async function QuotationPreviewPage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireCompanyUser();
@@ -14,6 +15,8 @@ export default async function QuotationPreviewPage({ params }: { params: Promise
     where: { id, companyId: user.companyId },
     select: {
       id: true,
+      companyId: true,
+      updatedAt: true,
       quotationNumber: true,
       pdfNeedsRegeneration: true,
       pdfVersion: true
@@ -21,6 +24,7 @@ export default async function QuotationPreviewPage({ params }: { params: Promise
   });
 
   if (!quotation) notFound();
+  const pdf = await getDocumentPdfState("QUOTATION", quotation);
 
   return (
     <>
@@ -32,7 +36,7 @@ export default async function QuotationPreviewPage({ params }: { params: Promise
             <Link className="btn btn-secondary" href={`/quotations/${quotation.id}`}>
               Back to quotation
             </Link>
-            {quotation.pdfVersion > 0 && !quotation.pdfNeedsRegeneration ? (
+            {pdf.preview.latestAvailable && !quotation.pdfNeedsRegeneration ? (
               <a className="btn btn-primary" href={documentPdfHref("QUOTATION", quotation.id, quotation.pdfVersion)} download>
                 Download PDF
               </a>
@@ -47,10 +51,11 @@ export default async function QuotationPreviewPage({ params }: { params: Promise
           documentType="QUOTATION"
           pdfNeedsRegeneration={quotation.pdfNeedsRegeneration}
           pdfVersion={quotation.pdfVersion}
+          pdfState={pdf.preview}
         />
       </section>
       {quotation.pdfVersion > 0 ? (
-        <IssuedPdfHistory companyId={user.companyId} documentType="QUOTATION" documentId={quotation.id} />
+        <IssuedPdfHistory versions={pdf.versions} documentType="QUOTATION" documentId={quotation.id} />
       ) : null}
     </>
   );

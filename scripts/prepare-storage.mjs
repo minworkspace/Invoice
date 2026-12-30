@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { constants } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { resolveStorageRoot } from "./storage-root.mjs";
@@ -29,6 +30,19 @@ async function assertWritable(storageRoot) {
 }
 
 async function main() {
+  if (process.argv.includes("--check-only")) {
+    process.env.NODE_ENV = "production";
+    const storageRoot = resolveStorageRoot();
+    const storagePath = await fs.realpath(storageRoot);
+    const releasePath = await fs.realpath(process.cwd());
+    const relative = path.relative(releasePath, storagePath);
+    if (relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative))) {
+      throw new Error("Persistent storage must resolve outside the deployed application.");
+    }
+    if (!(await fs.stat(storagePath)).isDirectory()) throw new Error("Persistent storage must be a directory.");
+    await fs.access(storagePath, constants.R_OK | constants.W_OK | constants.X_OK);
+    return;
+  }
   const storageRoot = resolveStorageRoot();
   const legacyPublicRoot = path.join(process.cwd(), "public");
 

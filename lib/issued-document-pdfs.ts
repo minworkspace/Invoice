@@ -1,9 +1,11 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { stat } from "node:fs/promises";
 import { DocumentType } from "@prisma/client";
+import { inspectLegacyOriginal } from "@/lib/document-pdf-state";
 import { prisma } from "@/lib/prisma";
-import { deleteFile, saveFile } from "@/lib/storage";
+import { deleteFile, getLocalFilePath, saveFile } from "@/lib/storage";
 
 type DocumentRevision = {
   id: string;
@@ -15,23 +17,51 @@ type DocumentRevision = {
 };
 
 export class DocumentIssueConflict extends Error {
-  constructor() {
-    super("This document changed while the PDF was being issued. Reload it and try again.");
+  constructor(message = "This document changed while the PDF was being issued. Reload it and try again.") {
+    super(message);
   }
+}
+
+export type ReplacementConfirmation = { expectedVersion: string; expectedUpdatedAt: string };
+
+export async function preparePdfIssuance(
+  documentType: DocumentType,
+  document: DocumentRevision,
+  confirmation?: ReplacementConfirmation
+) {
+  if (document.pdfVersion === 0 && document.pdfUrl) {
+    const filename = getLocalFilePath(document.pdfUrl);
+    if (!filename || !(await stat(filename).then((file) => file.isFile(), () => false))) {
+      throw new DocumentIssueConflict("Original PDF unavailable. Ask your administrator to verify the archive.");
+    }
+  }
+  const original = document.pdfVersion > 0
+    ? await inspectLegacyOriginal({ companyId: document.companyId, documentId: document.id, documentType })
+    : { unavailable: false, canReplace: false };
+  if (original.unavailable) {
+    if (!original.canReplace) throw new DocumentIssueConflict("Original PDF unavailable. Ask your administrator to verify the archive.");
+    if (!confirmation) throw new DocumentIssueConflict("Original PDF unavailable. Review the document and explicitly issue a replacement PDF.");
+    if (confirmation.expectedVersion !== String(document.pdfVersion) ||
+      confirmation.expectedUpdatedAt !== document.updatedAt.toISOString()) throw new DocumentIssueConflict();
+  } else if (confirmation) {
+    throw new DocumentIssueConflict();
+  }
+  return { replacement: original.canReplace, issuedAt: new Date() };
 }
 
 export async function issueDocumentPdf(
   documentType: DocumentType,
   document: DocumentRevision,
   documentNumber: string,
-  data: Buffer
+  data: Buffer,
+  { issuedAt, replacement }: Awaited<ReturnType<typeof preparePdfIssuance>>
 ) {
   const legacy = document.pdfVersion === 0 && Boolean(document.pdfUrl);
   const version = (legacy ? 1 : document.pdfVersion) + 1;
   const target = { companyId: document.companyId, documentId: document.id, documentType };
-  const key = `private-pdfs/company-${document.companyId}/issued/${documentType.toLowerCase()}/${document.id}/v${version}-${randomUUID()}.pdf`;
+  const suffix = replacement ? "replacement-" : "";
+  const key = `private-pdfs/company-${document.companyId}/issued/${documentType.toLowerCase()}/${document.id}/v${version}-${suffix}${randomUUID()}.pdf`;
   const stored = await saveFile({ key, data, contentType: "application/pdf", visibility: "private", createOnly: true });
-  const issuedAt = new Date();
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -42,7 +72,10 @@ export async function issueDocumentPdf(
         pdfVersion: document.pdfVersion,
         pdfUrl: document.pdfUrl
       };
-      const data = { pdfUrl: stored.key, pdfGeneratedAt: issuedAt, pdfVersion: version, pdfNeedsRegeneration: false };
+      const data = {
+        pdfUrl: stored.key, pdfGeneratedAt: issuedAt, pdfVersion: version, pdfNeedsRegeneration: false,
+        ...(replacement ? { updatedAt: document.updatedAt } : {})
+      };
       const { count } = documentType === DocumentType.INVOICE
         ? await tx.invoice.updateMany({ where, data })
         : documentType === DocumentType.QUOTATION
@@ -64,5 +97,5 @@ export async function issueDocumentPdf(
     throw error;
   }
 
-  return { version };
+  return { version, replacement, issuedAt: issuedAt.toISOString() };
 }

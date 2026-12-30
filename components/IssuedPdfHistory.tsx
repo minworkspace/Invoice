@@ -1,29 +1,24 @@
 import type { DocumentType } from "@prisma/client";
-import { documentPdfHref } from "@/lib/document-pdf-links";
-import { prisma } from "@/lib/prisma";
+import { documentPdfHref, pdfIssuanceDate } from "@/lib/document-pdf-links";
+import type { IssuedPdfVersion } from "@/lib/document-pdf-state";
 
 const issuedDate = new Intl.DateTimeFormat("en-MY", { dateStyle: "medium", timeStyle: "short" });
 
-export async function IssuedPdfHistory({
-  companyId,
+export function IssuedPdfHistory({
+  versions,
   documentType,
   documentId
 }: {
-  companyId: string;
+  versions: IssuedPdfVersion[];
   documentType: DocumentType;
   documentId: string;
 }) {
-  const versions = await prisma.issuedDocumentPdf.findMany({
-    where: { companyId, documentType, documentId },
-    orderBy: { version: "desc" },
-    select: { version: true, documentNumber: true, legacy: true, issuedAt: true }
-  });
   if (versions.length === 0) return null;
 
   return (
     <section id="issued-pdfs" className="panel mt-6 scroll-mt-44 lg:scroll-mt-20" aria-labelledby="issued-pdfs-heading">
       <h3 id="issued-pdfs-heading" className="text-lg font-bold">Issued PDF versions</h3>
-      <p className="mt-1 text-sm text-muted">Each version shows the PDF exactly as it was issued.</p>
+      <p className="mt-1 text-sm text-muted">Available downloads use the saved file for that version.</p>
       <ul className="mt-4 space-y-3">
         {versions.map((issued) => (
           <li key={issued.version} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line bg-white px-4 py-3">
@@ -32,11 +27,12 @@ export async function IssuedPdfHistory({
                 Version {issued.version}{issued.documentNumber ? ` · ${issued.documentNumber}` : ""}
               </p>
               <p className="text-xs text-muted">
-                {issued.legacy ? "Archived existing PDF · " : ""}
-                {issued.issuedAt ? issuedDate.format(issued.issuedAt) : "Issue date unavailable"}
+                {issued.replacement
+                  ? `Replacement PDF from saved details · ${issued.issuedAt ? `Issued ${pdfIssuanceDate(issued.issuedAt.toISOString())}` : "Issue date unavailable"}`
+                  : <>{issued.legacy ? "Archived PDF · " : ""}{issued.issuedAt ? issuedDate.format(issued.issuedAt) : "Issue date unavailable"}</>}
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            {issued.available ? <div className="flex flex-wrap gap-2">
               <a className="btn btn-secondary" href={documentPdfHref(documentType, documentId, issued.version, true)}
                 target="_blank" rel="noopener" aria-label={`Open version ${issued.version}`}>
                 Open PDF
@@ -45,7 +41,7 @@ export async function IssuedPdfHistory({
                 download aria-label={`Download version ${issued.version}`}>
                 Download
               </a>
-            </div>
+            </div> : <span className="text-sm text-muted">{issued.legacy ? "Original PDF unavailable" : "PDF file unavailable"}</span>}
           </li>
         ))}
       </ul>

@@ -11,10 +11,20 @@ Confirm the production branch and suspend automatic deployment before merging. P
    yarn pdf:preflight capture /absolute/private/legacy-baseline.json
    ```
 
-   A passing preflight checks every referenced PDF for a readable file, PDF header and trailer, size, and SHA-256 fingerprint. On a versioned database it also checks the current PDF pointers against the archive. Console output contains counts. The private manifest includes internal document IDs and per-file results. The command returns a failure for a missing, unreadable, or invalid file, a pointer mismatch, or an unfinished migration. Recover the exact original files and capture to a new manifest path. Keep maintenance in place if originals are unavailable and obtain an explicit decision on the affected records.
+   A passing preflight checks every readable PDF's header, trailer, size, and SHA-256 fingerprint. Format 2 baselines record the exact stored path and issue date for each version. Recapture a format 1 baseline from the verified backup before applying this release. Preflight checks the current pointers against the archive and rejects duplicate references, unexpected absences, unreadable or invalid files, and incomplete migrations. Console output contains counts. Keep detailed inventories private.
 
 3. Verify preservation beyond the PDF manifest. Record table counts and compare existing rows by primary key, including company and customer settings, logo and chop references, users, document relationships, payments, and number sequences. Make a private SHA-256 inventory of the full storage tree and any old release files used by the app. Verify the database dump and all files on restored copies. Resolve same-path conflicts before copying. Keep the retained `.next-static-builds` cache in the full backup and account for cache changes separately when comparing business files.
 4. Verify each existing logo and chop reference against its stored image bytes and the candidate URL on isolated copies. Check historic flat upload directories and older filename conventions. Confirm the image is served and embedded in a fresh synthetic PDF where applicable. Keep maintenance active if a referenced asset is missing, routed to the wrong bytes, or returns an error. Recover the original image or prepare an explicitly approved, checksum-verified path correction. The PDF preflight alone does not cover image URLs or unreferenced uploads.
+
+### Explicit approval for missing legacy originals
+
+Recover original bytes if available. For originals confirmed absent from the matched backup and historical search, get owner approval for the exact affected records before considering production. A strict capture writes a private diagnostic inventory and exits with an error on missing files. Use that inventory to review the missing Version 1 entries against the paired backup. Do not approve an unreadable file, invalid PDF, broken symlink, changed reference, or a missing version issued by the versioned app.
+
+Create a separate owner-readable JSON file outside the repository, build directory, and persistent upload tree. The approval format is `{"format":1,"entries":[...]}`. Each entry contains `companyId`, `documentType`, `documentId`, `version` (always `1`), `pdfKey` (the exact stored value), and `issuedAt` (the recorded UTC ISO timestamp or `null`). Do not commit, upload to a public directory, or include the approval in an artifact. Preserve the reviewed bytes and record the SHA-256 separately. Set `INVOICE_PDF_MISSING_APPROVAL` to its absolute path and `INVOICE_PDF_MISSING_APPROVAL_SHA256` to that reviewed digest in the operator environment and in any app allowed to issue PDFs during the cutover or rollback.
+
+Capture a new baseline with those settings and record its reviewed digest in `INVOICE_PDF_BASELINE_SHA256` for verification. Require zero new gaps, zero unused approvals, zero duplicates, and no reference or byte drift. Use the same approval and pinned baseline across the migration. If a file unexpectedly appears at an approved path, stop, validate its provenance, and obtain an updated approval and baseline before serving it as an original.
+
+The archive migration retains the original Version 1 path and historical issue date. The app shows **Original PDF unavailable** and withholds its download. For an approved and still-absent original, an authorized user can issue a replacement one document at a time from its current saved details. The new version has a separate issuance timestamp and a visible replacement footer. Existing document dates, payments, numbering, and original archive entries are retained. Receipt issuance still requires a recorded payment.
 
 ## Migrate and release
 
@@ -40,6 +50,8 @@ Before lifting maintenance, require zero unexpected changes in existing rows and
 
 Use `c1b5a56792b0db6af192fe9651f454e4f0278795` as the version-capable fallback base. Its original image filter rejects some managed legacy filenames, including names with spaces. If the inventory contains such names, pin a fallback revision that includes the reviewed image compatibility fix and verify it before cutover. The fallback base predates `build:artifact`. Run this build-only sequence from a fresh checkout of the chosen fallback revision.
 
+When missing-original approval is enabled, use a fallback that also includes the reviewed replacement policy and receives the same pinned approval. A previously built version-aware release can read newer files, but it must stay out of service for writes because it can issue an unlabeled replacement. Retain the separate operator tools for preflight and migration.
+
 ```bash
 corepack enable
 export YARN_NODE_LINKER=node-modules
@@ -52,7 +64,8 @@ node scripts/prepare-standalone-deploy.mjs
 Retain the complete `.next/standalone` directory, including hidden files and static assets. Record its source revision and checksum with the packaged artifact. Rehearse the host's manual release switch with this artifact before relying on it in production. Keep the fallback available outside the host's deployment history.
 
 1. Keep maintenance active, stop the candidate workers, and preserve the current database and storage together. From the reviewed source checkout, run `yarn pdf:preflight capture /absolute/private/post-cutover.json` against that upgraded database and storage. The fresh manifest includes versions issued since the original cutover baseline.
-2. Extract the fallback into a separate release directory. Point the app launcher at that standalone directory and run `yarn start` with the existing runtime configuration, including the upgraded `DATABASE_URL` and the same `STORAGE_ROOT`. Keep automatic builds and migrations disabled, and confirm the active revision before testing.
+   Record the fresh reviewed baseline digest before verifying it with missing-original approval enabled.
+2. Extract the fallback into a separate release directory. Point the app launcher at that standalone directory and run `yarn start` with the existing runtime configuration, including the upgraded `DATABASE_URL` and the same `STORAGE_ROOT`. Give the app user write access to the extracted `.next/static` directory and `STORAGE_ROOT/.next-static-builds`. Startup copies retained browser assets between these directories, and a read-only release can fail at this step. Keep automatic builds and migrations disabled, and confirm the active revision before testing.
 3. Verify the fresh manifest with `yarn pdf:preflight verify /absolute/private/post-cutover.json --require-archive` from the reviewed source checkout against that same database and storage. Require zero differences. Sign in and download an original and a newer pinned PDF version. Confirm the bytes match the captured fingerprints, that direct legacy PDF paths remain blocked, and that existing logo and chop URLs still serve their original bytes.
 4. Reopen traffic only after the verification and smoke tests pass. If the fallback cannot be activated or verified, keep maintenance active and fix forward.
 

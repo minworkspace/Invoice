@@ -14,6 +14,8 @@ import { canGenerateInvoiceReceipt, invoiceDisplayStatus, invoiceGrandTotal, inv
 import { prisma } from "@/lib/prisma";
 import { documentPdfHref } from "@/lib/document-pdf-links";
 import { IssuedPdfHistory } from "@/components/IssuedPdfHistory";
+import { IssueDocumentPdf, OriginalPdfNotice } from "@/components/DocumentPdfAction";
+import { getDocumentPdfState } from "@/lib/document-pdf-state";
 
 export default async function InvoiceDetailPage({
   params,
@@ -36,6 +38,7 @@ export default async function InvoiceDetailPage({
   });
 
   if (!invoice) notFound();
+  const pdf = await getDocumentPdfState(DocumentType.INVOICE, invoice);
 
   const grandTotal = invoiceGrandTotal(invoice);
   const recordedPaid = invoiceRecordedPaid(invoice);
@@ -55,12 +58,8 @@ export default async function InvoiceDetailPage({
             <Link className="btn btn-secondary" href={`/invoices/${invoice.id}/edit`}>
               Edit
             </Link>
-            <form action={`/api/invoices/${invoice.id}/generate-pdf`} method="post">
-              <button className="btn btn-secondary" type="submit">
-                {invoice.pdfVersion > 0 ? "Issue new PDF version" : "Issue PDF"}
-              </button>
-            </form>
-            {invoice.pdfVersion > 0 && !invoice.pdfNeedsRegeneration ? (
+            <IssueDocumentPdf documentType={DocumentType.INVOICE} id={invoice.id} version={invoice.pdfVersion} state={pdf.preview} />
+            {pdf.preview.latestAvailable && !invoice.pdfNeedsRegeneration ? (
               <a className={`btn ${query.pdf === "generated" ? "btn-primary" : "btn-secondary"}`} href={documentPdfHref(DocumentType.INVOICE, invoice.id, invoice.pdfVersion)} download>
                 Download PDF
               </a>
@@ -104,9 +103,11 @@ export default async function InvoiceDetailPage({
         title="Invoice created"
       />
 
+      <OriginalPdfNotice state={pdf.preview} />
+
       {query.pdf === "generated" ? (
         <div className="mb-4 rounded-md border border-[#4C9A68]/25 bg-[#E9F7EE] px-3 py-2 text-sm text-[#2F7047]">
-          PDF version {invoice.pdfVersion} issued and saved in version history.
+          {pdf.preview.latestReplacement ? "Replacement PDF" : "PDF"} version {invoice.pdfVersion} issued and saved in version history.
         </div>
       ) : null}
 
@@ -132,7 +133,7 @@ export default async function InvoiceDetailPage({
 
       {invoice.pdfNeedsRegeneration ? (
         <div className="mb-4 rounded-md border border-[#CFAE43]/30 bg-[#FFF8DF] px-3 py-2 text-sm text-[#765B00]">
-          The document has changed since its last issued PDF. Earlier versions are available in version history.
+          The document has changed since its last issued PDF. Check version history for available downloads.
         </div>
       ) : null}
       {!invoice.receipt && !receiptEligible && invoice.status !== "CANCELLED" ? (
@@ -193,7 +194,7 @@ export default async function InvoiceDetailPage({
         </aside>
       </section>
       {invoice.pdfVersion > 0 ? (
-        <IssuedPdfHistory companyId={user.companyId} documentType={DocumentType.INVOICE} documentId={invoice.id} />
+        <IssuedPdfHistory versions={pdf.versions} documentType={DocumentType.INVOICE} documentId={invoice.id} />
       ) : null}
     </>
   );

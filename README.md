@@ -323,7 +323,7 @@ yarn install --immutable
 yarn build:artifact
 ```
 
-Set the managed build command explicitly to `yarn build:artifact` when building from source. The default `yarn build` runs `prisma migrate deploy`, so keep it out of production build and redeploy settings. Use [the cutover runbook](docs/hostinger-pdf-archive.md) to back up and verify the legacy PDFs, apply the migration in a separate operator step, and verify the archive. Start the prepared release with `yarn start` after those checks pass.
+On the reviewed candidate and fallback, `yarn build` delegates to `yarn build:artifact`. Keep auto-deployment paused while preparing the release. Earlier revisions still migrate during a default build. Use [the cutover runbook](docs/hostinger-pdf-archive.md) to back up and verify the legacy PDFs, apply the migration in a separate operator step, and verify the archive. Start the prepared release with `yarn start` after those checks pass.
 
 Prepare the [manual fallback](docs/hostinger-pdf-archive.md#manual-app-fallback-after-the-archive-migration) before scheduling the cutover.
 
@@ -353,7 +353,7 @@ publishing an app whose authenticated pages return chunk `404` errors.
 
 It also removes copied env files from the standalone output, so `.env` and `.env.example` are not shipped as deployment artifacts.
 
-From the standalone directory, `yarn start` uses the packaged start script to prepare storage and static assets, then launch `server.js`.
+From the standalone directory, `yarn start` launches `server.js`. The launcher checks the existing storage directory and restores any retained browser assets into the release directory.
 
 The generated `server.js` also includes a small runtime Node version check. If Hostinger is using an older runtime, the app logs:
 
@@ -371,7 +371,7 @@ the login page again.
 
 ### Running Prisma Migrations On Hostinger
 
-At application startup, `scripts/prepare-storage.mjs` verifies that persistent storage is writable and creates its required folders before `server.js` starts. `scripts/prepare-static-assets.mjs` also retains the current and two previous hashed Next.js static bundles under `STORAGE_ROOT/.next-static-builds`. This keeps tabs opened before a deployment functional after the release changes. If storage or static assets cannot be prepared, startup fails clearly rather than serving a partial deployment.
+Application startup checks storage access without creating a probe or importing files. The operator prepares persistent folders and reconciles legacy uploads before activation. To retain the current and two previous hashed Next.js static bundles for open tabs, run `node scripts/prepare-static-assets.mjs .next/standalone` from the prepared release root as a separate operator step. Startup only reads those snapshots and copies assets into its own release directory.
 
 Run the preflight and `yarn prisma migrate deploy` from the reviewed source checkout with dependencies installed and Prisma Client generated. Use an authorized operator environment that can reach the intended database and read the persistent storage. Confirm the database target with `yarn db:target`, then follow the [verify, migrate, verify sequence](docs/hostinger-pdf-archive.md#migrate-and-release) during maintenance. Reserve `yarn prisma migrate dev` for development.
 
@@ -392,8 +392,8 @@ Use the MySQL host listed for that database from the operator environment. A hos
 Before the first deployment containing persistent storage support:
 
 1. Create a writable directory outside the application deployment, for example `/home/USER/invoice-app-storage`. Replace `USER` with the real Hostinger account home path; do not enter the example literally.
-2. Set that exact absolute path as `STORAGE_ROOT` in Hostinger. Startup performs a write test and fails clearly if the directory is not persistent or writable.
-3. If the current release still contains `public/uploads` or `public/generated-pdfs`, copy those folders into `STORAGE_ROOT` before removing the old release. The startup script also performs this copy automatically when the legacy folders are visible to the new process.
+2. Set that exact absolute path as `STORAGE_ROOT` in Hostinger. Verify that it persists across deploys and that the runtime user has write access.
+3. If the current release still contains `public/uploads` or `public/generated-pdfs`, reconcile those folders into `STORAGE_ROOT` under the approved write freeze before removing the old release.
 4. Back up `STORAGE_ROOT` together with MySQL after confirming logos, chops, and existing PDFs load.
 
 Recover missing issued PDFs from a backup of the original files before the archive cutover. Re-upload missing company logos or chops as needed. A newly generated PDF creates a new version and cannot replace the original issued bytes.

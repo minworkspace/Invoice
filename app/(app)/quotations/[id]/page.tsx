@@ -12,6 +12,8 @@ import { requireCompanyUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { documentPdfHref } from "@/lib/document-pdf-links";
 import { IssuedPdfHistory } from "@/components/IssuedPdfHistory";
+import { IssueDocumentPdf, OriginalPdfNotice } from "@/components/DocumentPdfAction";
+import { getDocumentPdfState } from "@/lib/document-pdf-state";
 
 export default async function QuotationDetailPage({
   params,
@@ -33,6 +35,7 @@ export default async function QuotationDetailPage({
   });
 
   if (!quotation) notFound();
+  const pdf = await getDocumentPdfState(DocumentType.QUOTATION, quotation);
 
   return (
     <>
@@ -47,14 +50,8 @@ export default async function QuotationDetailPage({
             <Link className="btn btn-secondary" href={`/quotations/${quotation.id}/edit`}>
               Edit
             </Link>
-            <form action="/api/documents/generate-pdf" method="post">
-              <input type="hidden" name="documentType" value={DocumentType.QUOTATION} />
-              <input type="hidden" name="documentId" value={quotation.id} />
-              <button className="btn btn-secondary" type="submit">
-                {quotation.pdfVersion > 0 ? "Issue new PDF version" : "Issue PDF"}
-              </button>
-            </form>
-            {quotation.pdfVersion > 0 && !quotation.pdfNeedsRegeneration ? (
+            <IssueDocumentPdf documentType={DocumentType.QUOTATION} id={quotation.id} version={quotation.pdfVersion} state={pdf.preview} />
+            {pdf.preview.latestAvailable && !quotation.pdfNeedsRegeneration ? (
               <a className={`btn ${query.pdf === "generated" ? "btn-primary" : "btn-secondary"}`} href={documentPdfHref(DocumentType.QUOTATION, quotation.id, quotation.pdfVersion)} download>
                 Download PDF
               </a>
@@ -91,9 +88,11 @@ export default async function QuotationDetailPage({
         }
       />
 
+      <OriginalPdfNotice state={pdf.preview} />
+
       {query.pdf === "generated" ? (
         <div className="mb-4 rounded-md border border-[#4C9A68]/25 bg-[#E9F7EE] px-3 py-2 text-sm text-[#2F7047]">
-          PDF version {quotation.pdfVersion} issued and saved in version history.
+          {pdf.preview.latestReplacement ? "Replacement PDF" : "PDF"} version {quotation.pdfVersion} issued and saved in version history.
         </div>
       ) : null}
 
@@ -112,7 +111,7 @@ export default async function QuotationDetailPage({
 
       {quotation.pdfNeedsRegeneration ? (
         <div className="mb-4 rounded-md border border-[#CFAE43]/30 bg-[#FFF8DF] px-3 py-2 text-sm text-[#765B00]">
-          The document has changed since its last issued PDF. Earlier versions are available in version history.
+          The document has changed since its last issued PDF. Check version history for available downloads.
         </div>
       ) : null}
 
@@ -165,7 +164,7 @@ export default async function QuotationDetailPage({
         </aside>
       </section>
       {quotation.pdfVersion > 0 ? (
-        <IssuedPdfHistory companyId={user.companyId} documentType={DocumentType.QUOTATION} documentId={quotation.id} />
+        <IssuedPdfHistory versions={pdf.versions} documentType={DocumentType.QUOTATION} documentId={quotation.id} />
       ) : null}
     </>
   );

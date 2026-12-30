@@ -7,6 +7,7 @@ import { dateInput, decimalInput } from "@/lib/format";
 import { versionedLogoUrl } from "@/lib/logo-shared";
 import { FormInputError, formDate, formStatus, formString, nullableDate, nullableString, parseLineItems } from "@/lib/forms";
 import { prisma } from "@/lib/prisma";
+import { getDocumentPdfState } from "@/lib/document-pdf-state";
 import { ensureCompanySettings } from "@/lib/company-settings";
 import { authorizeCompanyMutation } from "@/lib/mutation-auth";
 import { mutationError, mutationSuccess } from "@/lib/mutation-result";
@@ -84,6 +85,7 @@ export default async function EditQuotationPage({
   ]);
 
   if (!quotation) notFound();
+  const pdf = await getDocumentPdfState("QUOTATION", quotation);
 
   return (
     <>
@@ -121,6 +123,7 @@ export default async function EditQuotationPage({
         initialPreviewMode={query.preview === "final" ? "final" : "live"}
         pdfNeedsRegeneration={quotation.pdfNeedsRegeneration}
         pdfVersion={quotation.pdfVersion}
+        pdfState={pdf.preview}
         submitLabel="Save quotation"
         initial={{
           documentNumber: quotation.quotationNumber,

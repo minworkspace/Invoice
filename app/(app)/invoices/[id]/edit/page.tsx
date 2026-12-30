@@ -17,6 +17,7 @@ import {
   parseLineItems
 } from "@/lib/forms";
 import { prisma } from "@/lib/prisma";
+import { getDocumentPdfState } from "@/lib/document-pdf-state";
 import { ensureCompanySettings } from "@/lib/company-settings";
 import { authorizeCompanyMutation } from "@/lib/mutation-auth";
 import { mutationError, mutationSuccess } from "@/lib/mutation-result";
@@ -130,6 +131,7 @@ export default async function EditInvoicePage({
   ]);
 
   if (!invoice) notFound();
+  const pdf = await getDocumentPdfState("INVOICE", invoice);
 
   return (
     <>
@@ -167,6 +169,7 @@ export default async function EditInvoicePage({
         initialPreviewMode={query.preview === "final" ? "final" : "live"}
         pdfNeedsRegeneration={invoice.pdfNeedsRegeneration}
         pdfVersion={invoice.pdfVersion}
+        pdfState={pdf.preview}
         submitLabel="Save invoice"
         initial={{
           documentNumber: invoice.invoiceNumber,
