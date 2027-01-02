@@ -17,7 +17,7 @@
     "db:target": "node scripts/print-database-target.mjs",
     "db:health": "tsx scripts/db-health.ts",
     "seed": "tsx prisma/seed.ts",
-    "build:artifact": "node scripts/check-node-version.mjs && prisma generate && next build && node scripts/prepare-standalone-deploy.mjs"
+    "build:artifact": "node scripts/check-node-version.mjs && node node_modules/prisma/build/index.js generate && node node_modules/next/dist/bin/next build && node scripts/prepare-standalone-deploy.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
