@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "yarn build:artifact",
-    "build:artifact": "node scripts/check-node-version.mjs && prisma generate && next build && node scripts/prepare-standalone-deploy.mjs",
+    "build:artifact": "node scripts/check-node-version.mjs && node node_modules/prisma/build/index.js generate && node node_modules/next/dist/bin/next build && node scripts/prepare-standalone-deploy.mjs",
     "start": "node scripts/check-node-version.mjs && node .next/standalone/server.js",
     "typecheck": "tsc --noEmit",
     "prisma": "prisma",
