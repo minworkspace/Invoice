@@ -8,8 +8,8 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "yarn build:artifact",
-    "start": "node scripts/check-node-version.mjs && node .next/standalone/server.js",
+    "build": "node scripts/verify-hostinger-build.mjs",
+    "start": "node -e \"process.exit(78)\"",
     "typecheck": "tsc --noEmit",
     "prisma": "prisma",
     "prisma:generate": "prisma generate",
