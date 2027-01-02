@@ -27,7 +27,7 @@
     "bcryptjs": "^2.4.3",
     "iconv-lite": "^0.6.3",
     "jsonwebtoken": "^9.0.2",
-    "next": "^15.0.0",
+    "next": "^15.5.31",
     "pdfkit": "^0.15.1",
     "prisma": "^5.22.0",
     "react": "^19.0.0",
